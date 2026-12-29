@@ -1,0 +1,33 @@
+{
+  "name": "صيانتي برو - إدارة محلات صيانة الموبايل واللابتوب",
+  "short_name": "صيانتي برو",
+  "description": "نظام متكامل لإدارة محلات ومراكز صيانة الموبايلات واللابتوب بدون إنترنت مع إيصالات واتساب وحساب صافي الربح.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090C12",
+  "theme_color": "#090C12",
+  "categories": ["business", "productivity", "finance"],
+  "icons": [
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

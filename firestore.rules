@@ -1,0 +1,1173 @@
+rules_version = '2';
+
+// ===============================================================
+// Siyanati — Cloud Firestore Security Rules
+// Multi-tenant Mobile & Laptop Repair Shop SaaS
+// ===============================================================
+//
+// Assumed Data Model
+// ===============================================================
+//
+// 1. Collection: shops/{shopId}
+//    Document ID: shop_<ownerUid> (or unique shop identifier)
+//    Access: Shop owner (ownerUid == request.auth.uid) & Super Admin. Delete: Super Admin only.
+//    Fields:
+//      - ownerUid: string (required, 1..128, immutable for non-admins)
+//      - shopName: string (required, 0..120)
+//      - phone: string (required, 0..32)
+//      - address: string (required, 0..250)
+//      - workingHours: string (optional, 0..150)
+//      - currency: string (required, 1..16)
+//      - countryIso: string (required, 2..8)
+//      - plan: string (required, enum: 'free' | 'shop' | 'center')
+//      - billingCycle: string (required, enum: 'monthly' | 'yearly')
+//      - subscriptionStatus: string (required, enum: 'free' | 'trial' | 'active' | 'expired' | 'suspended')
+//      - trialUsed: bool (required; once true, immutable for non-admins)
+//      - trialEndsAt: timestamp | ISO-8601 string | null (optional; immutable once set for non-admins)
+//      - paidEndsAt: timestamp | ISO-8601 string | null (optional; server/super-admin controlled only)
+//      - ticketsCount: int (required, 0..10000000)
+//      - ownerName: string (optional, 0..100)
+//      - city: string (optional, 0..100)
+//      - createdAt: timestamp | ISO-8601 string (optional, immutable once set)
+//      - updatedAt: timestamp | ISO-8601 string (required)
+//
+// 2. Collection: shops/{shopId}/tickets/{ticketId}
+//    Document ID: ticketId
+//    Access: Parent shop owner (shops/{shopId}.ownerUid == request.auth.uid) & Super Admin ONLY. Never public.
+//    Contains private/sensitive data: partsCost, lockPin, lockPattern, notes, customerPhone, serial.
+//    Fields:
+//      - id: string (optional, must match ticketId if present)
+//      - ticketNo: string (required, 1..40)
+//      - customerName: string (required, 0..120)
+//      - customerPhone: string (required, 0..40)
+//      - deviceType: string (required, enum: 'mobile' | 'laptop' | 'tablet' | 'watch' | 'other')
+//      - brandModel: string (required, 0..120)
+//      - color: string (optional, 0..60)
+//      - serial: string (optional, 0..80)
+//      - lockType: string (optional, enum: 'none' | 'pin' | 'pattern' | 'password')
+//      - lockPin: string (optional, 0..64)
+//      - lockPattern: list (optional, max 9 items)
+//      - checklist: list (optional, max 30 items)
+//      - issue: string (required, 0..1000)
+//      - notes: string (optional, 0..2000)
+//      - estimatedCost: number (required, 0..10000000)
+//      - partsCost: number (optional, 0..10000000)
+//      - deposit: number (required, 0..10000000)
+//      - warrantyDays: number (optional, 0..3650)
+//      - technician: string (optional, 0..100)
+//      - branchId: string (optional, 0..64)
+//      - branchName: string (optional, 0..120)
+//      - status: string (required, enum: received|diagnosing|awaiting_approval|awaiting_part|repairing|ready|delivery_pending|delivery_disputed|delivered|rejected)
+//      - durationMinutes: number (optional, 0..525600)
+//      - readyAt: timestamp | ISO-8601 string | null (optional)
+//      - dueDate: YYYY-MM-DD string | ISO-8601 string | timestamp | '' | null (optional)
+//      - deliveredAt: timestamp | ISO-8601 string | null (optional)
+//      - deliveryMarkedAt: timestamp | ISO-8601 string | null (optional)
+//      - deliveryAutoConfirmAt: timestamp | ISO-8601 string | null (optional)
+//      - deliveryConfirmation: map | null (optional, { status: 'confirmed_by_customer'|'auto_confirmed_24h'|'disputed', at, note? })
+//      - pickupPin: string (optional, 0..16, private security code — NEVER mirrored to public_tracking)
+//      - preCheck: map | null (optional, { powerOffUntestable?: bool, items?: map<checkId, 'ok'|'fault'|'untested'> })
+//      - dataBackupAck: bool (optional)
+//      - intakeSignature: string | null (optional, empty or data:image/ URL <= 200000 chars — NEVER mirrored to public_tracking)
+//      - intakeSignedAt: timestamp | ISO-8601 string | null (optional)
+//      - receivedBy: string (optional, 0..100)
+//      - handover: map | null (optional, { pinVerified, delegated, receiverName?, receiverId?, postChecks, photos?, signature?, deliveredBy?, at })
+//      - customerRating: map | null (optional, { stars: int 1..5, pct: number 0..100, note?: string 0..400, at })
+//      - photos: list (optional, max 10 items)
+//      - photosCount: int (optional, 0..50)
+//      - customerApproval: map | null (optional, { decision, at, amount, note? })
+//      - history: list (optional, max 100 items)
+//      - createdAt: timestamp | ISO-8601 string (required, immutable)
+//      - updatedAt: timestamp | ISO-8601 string (required)
+//
+// 3. Collection: shops/{shopId}/expenses/{expenseId}
+//    Document ID: expenseId
+//    Access: Parent shop owner & Super Admin ONLY. Never public.
+//    Fields:
+//      - id: string (optional, must match expenseId if present)
+//      - title: string (required, 1..150)
+//      - category: string (required, 0..80)
+//      - amount: number (required, 0..10000000)
+//      - date: YYYY-MM-DD string | ISO-8601 string | timestamp (required)
+//      - notes: string (optional, 0..500)
+//      - createdAt: timestamp | ISO-8601 string (optional, immutable)
+//      - updatedAt: timestamp | ISO-8601 string (optional)
+//
+// 4. Collection: shops/{shopId}/inventory/{itemId}
+//    Document ID: itemId
+//    Access: Parent shop owner & Super Admin ONLY. Never public.
+//    Fields:
+//      - id: string (optional, must match itemId if present)
+//      - name: string (required, 1..150)
+//      - sku: string (optional, 0..60)
+//      - qty: int (required, 0..1000000)
+//      - minQty: int (required, 0..1000000)
+//      - buyPrice: number (required, 0..10000000)
+//      - sellPrice: number (required, 0..10000000)
+//      - notes: string (optional, 0..500)
+//      - createdAt: timestamp | ISO-8601 string (optional, immutable)
+//      - updatedAt: timestamp | ISO-8601 string (optional)
+//
+// 5. Collection: public_tracking/{ticketCode}
+//    Document ID: Uppercase ticket code (e.g. SR-1001)
+//    Access:
+//      - get: Public (exact document lookup only)
+//      - list: Denied (prevents customer/ticket enumeration)
+//      - create/delete: Authenticated owner of shopId OR Super Admin
+//      - update: Authenticated owner of shopId OR Super Admin, OR public customer:
+//                (a) when existing status == 'awaiting_approval', ONLY modifying
+//                    ['status', 'customerApproval', 'readyAt', 'updatedAt']
+//                (b) when existing status == 'delivery_pending', ONLY modifying
+//                    ['status', 'deliveredAt', 'deliveryConfirmation', 'updatedAt']
+//    Strictly excludes private fields (NO partsCost, lockPin, lockPattern, pickupPin,
+//    intakeSignature, notes, customerPhone, receiverName, receiverId, handover.signature).
+//    Fields:
+//      - shopId: string (required, 1..128, immutable)
+//      - ticketId: string (required, 1..128, immutable)
+//      - ticketNo: string (required, must equal ticketCode, immutable)
+//      - customerName: string (optional, 0..120)
+//      - shopName: string (required, 0..120)
+//      - shopPhone: string (optional, 0..32)
+//      - shopAddress: string (optional, 0..250)
+//      - shopHours: string (optional, 0..150)
+//      - branchName: string (optional, 0..120)
+//      - currency: string (required, 1..16)
+//      - brandModel: string (required, 0..120)
+//      - issue: string (required, 0..1000)
+//      - status: string (required, valid ticket status enum)
+//      - estimatedCost: number (required, 0..10000000)
+//      - deposit: number (required, 0..10000000)
+//      - warrantyDays: number (required, 0..3650)
+//      - durationMinutes: number (required, 0..525600)
+//      - preCheck: map | null (optional, { powerOffUntestable?: bool, items?: map<checkId, 'ok'|'fault'|'untested'> })
+//      - hasPickupPin: bool (optional — boolean indicator ONLY, never the PIN value)
+//      - hasIntakeSignature: bool (optional — boolean indicator ONLY, never the signature payload)
+//      - handover: map | null (optional, { pinVerified: bool, delegated: bool, postChecks: list<=15, hasSignature: bool, at: date|null })
+//      - readyAt: timestamp | ISO-8601 string | null (optional)
+//      - deliveredAt: timestamp | ISO-8601 string | null (optional)
+//      - deliveryMarkedAt: timestamp | ISO-8601 string | null (optional)
+//      - deliveryAutoConfirmAt: timestamp | ISO-8601 string | null (optional)
+//      - deliveryConfirmation: map | null (optional, { status: 'confirmed_by_customer'|'auto_confirmed_24h'|'disputed', at, note? })
+//      - customerApproval: map | null (optional, { decision: 'approved'|'rejected', at, amount, note? })
+//      - createdAt: timestamp | ISO-8601 string (required, immutable)
+//      - updatedAt: timestamp | ISO-8601 string (required)
+//
+// 6. Collection: public_storefronts/{shopCode}
+//    Document ID: Uppercase shop code (e.g. SH-1001)
+//    Access:
+//      - get: Public (exact document lookup by shopCode)
+//      - list: Denied (prevents scraping/enumerating all shop storefronts)
+//      - create/update/delete: Authenticated storefront owner (ownerUid == request.auth.uid) OR Super Admin
+//    Strictly excludes sensitive inventory fields (NO buyPrice at top level or in product items).
+//    Fields:
+//      - ownerUid: string (required, 1..128, immutable)
+//      - shopId: string (required, 1..128, immutable)
+//      - shopCode: string (required, 2..40, must equal document ID, immutable)
+//      - shopName: string (required, 0..120)
+//      - currency: string (required, 1..16)
+//      - products: list (required, max 120 items; public For-Sale product maps, no buyPrice)
+//      - updatedAt: timestamp | ISO-8601 string (required)
+//
+// 7. Collection: public_store_orders/{orderId}
+//    Document ID: Auto-generated orderId
+//    Access:
+//      - create: Public customers submitting a purchase order (status MUST be 'pending')
+//      - read/update/delete: Super Admin OR verified owner of public_storefronts/{shopCode} ONLY.
+//        Public read/list is strictly DENIED to protect customer PII (customerPhone, customerName).
+//    Fields:
+//      - shopCode: string (required, 2..40, immutable)
+//      - productId: string (required, 1..80, immutable)
+//      - productName: string (required, 1..140, immutable)
+//      - qty: int (required, 1..99, immutable)
+//      - unitPrice: number (required, 0..10000000, immutable)
+//      - totalAmount: number (required, 0..990000000, immutable)
+//      - customerName: string (required, 1..100, immutable)
+//      - customerPhone: string (required, 1..30, immutable)
+//      - deliveryMethod: string (required, 1..60, immutable)
+//      - note: string (required, 0..300, immutable)
+//      - status: string (required, 'pending' on create; enum 'pending'|'confirmed'|'completed'|'cancelled')
+//      - at: timestamp | ISO-8601 string (required, immutable)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Auth & Ownership Helpers
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Super admin authority derived strictly from trusted Firebase Auth token claims
+    // (never from client-controlled Firestore document fields).
+    function isSuperAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.admin == true ||
+        (
+          request.auth.token.email == 'mahmoud@siyanati.app' &&
+          request.auth.token.email_verified == true
+        )
+      );
+    }
+
+    // Verifies the parent shop exists and belongs to the authenticated user.
+    // Prevents both cross-tenant access and orphaned subcollection writes.
+    function isShopOwner(shopId) {
+      return isAuthenticated() &&
+             shopId is string &&
+             shopId.size() > 0 &&
+             shopId.size() <= 128 &&
+             exists(/databases/$(database)/documents/shops/$(shopId)) &&
+             get(/databases/$(database)/documents/shops/$(shopId)).data.ownerUid == request.auth.uid;
+    }
+
+    // Verifies the public storefront exists and belongs to the authenticated user.
+    // Used to gate private access to public_store_orders by shopCode.
+    function isStorefrontOwner(shopCode) {
+      return isAuthenticated() &&
+             shopCode is string &&
+             shopCode.size() >= 2 &&
+             shopCode.size() <= 40 &&
+             exists(/databases/$(database)/documents/public_storefronts/$(shopCode)) &&
+             get(/databases/$(database)/documents/public_storefronts/$(shopCode)).data.ownerUid == request.auth.uid;
+    }
+
+    // ===============================================================
+    // Generic Schema & Type Validation Helpers
+    // ===============================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidNumber(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isValidInt(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || isValidNumber(data[field], minVal, maxVal);
+    }
+
+    function isValidOptionalInt(data, field, minVal, maxVal) {
+      return !(field in data) || isValidInt(data[field], minVal, maxVal);
+    }
+
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) || (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isValidIsoDateString(val) {
+      return val is string &&
+             val.size() >= 19 &&
+             val.size() <= 35 &&
+             val.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$');
+    }
+
+    function isValidShortDateString(val) {
+      return val is string &&
+             val.size() == 10 &&
+             val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimestampOrIso(val) {
+      return val is timestamp || isValidIsoDateString(val);
+    }
+
+    function isValidNullableTimestampOrIso(val) {
+      return val == null || isValidTimestampOrIso(val);
+    }
+
+    function isValidOptionalNullableDate(data, field) {
+      return !(field in data) || isValidNullableTimestampOrIso(data[field]);
+    }
+
+    function isValidOptionalDueDate(data, field) {
+      return !(field in data) ||
+             data[field] == null ||
+             data[field] == '' ||
+             isValidShortDateString(data[field]) ||
+             isValidTimestampOrIso(data[field]);
+    }
+
+    // Validates an optional canvas signature image data URL (bounded to 200KB, O(1) prefix check).
+    function isValidSignatureString(val) {
+      return val == null ||
+             val == '' ||
+             (
+               val is string &&
+               val.size() >= 22 &&
+               val.size() <= 200000 &&
+               val[0:11] == 'data:image/'
+             );
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidTicketStatus(status) {
+      return status in [
+        'received',
+        'diagnosing',
+        'awaiting_approval',
+        'awaiting_part',
+        'repairing',
+        'ready',
+        'delivery_pending',
+        'delivery_disputed',
+        'delivered',
+        'rejected'
+      ];
+    }
+
+    function isValidCustomerApproval(approval) {
+      return approval == null || (
+        approval is map &&
+        approval.keys().hasOnly(['decision', 'at', 'amount', 'note']) &&
+        approval.keys().hasAll(['decision', 'at', 'amount']) &&
+        approval.decision in ['approved', 'rejected'] &&
+        isValidTimestampOrIso(approval.at) &&
+        isValidNumber(approval.amount, 0, 10000000) &&
+        (!('note' in approval) || isValidString(approval.note, 0, 200))
+      );
+    }
+
+    function isValidDeliveryConfirmation(conf) {
+      return conf == null || (
+        conf is map &&
+        conf.keys().hasOnly(['status', 'at', 'note']) &&
+        conf.keys().hasAll(['status', 'at']) &&
+        conf.status in ['confirmed_by_customer', 'auto_confirmed_24h', 'disputed'] &&
+        isValidTimestampOrIso(conf.at) &&
+        (!('note' in conf) || isValidString(conf.note, 0, 300))
+      );
+    }
+
+    function isValidPreCheckVal(items, key) {
+      return !(key in items) || items[key] in ['ok', 'fault', 'untested'];
+    }
+
+    function isValidPreCheck(pc) {
+      return pc == null || (
+        pc is map &&
+        pc.keys().hasOnly(['powerOffUntestable', 'items']) &&
+        (!('powerOffUntestable' in pc) || pc.powerOffUntestable is bool) &&
+        (
+          !('items' in pc) ||
+          (
+            pc.items is map &&
+            pc.items.size() <= 10 &&
+            pc.items.keys().hasOnly([
+              'screen',
+              'camera',
+              'audio',
+              'charging',
+              'biometric',
+              'battery',
+              'network',
+              'buttons',
+              'body',
+              'liquid'
+            ]) &&
+            isValidPreCheckVal(pc.items, 'screen') &&
+            isValidPreCheckVal(pc.items, 'camera') &&
+            isValidPreCheckVal(pc.items, 'audio') &&
+            isValidPreCheckVal(pc.items, 'charging') &&
+            isValidPreCheckVal(pc.items, 'biometric') &&
+            isValidPreCheckVal(pc.items, 'battery') &&
+            isValidPreCheckVal(pc.items, 'network') &&
+            isValidPreCheckVal(pc.items, 'buttons') &&
+            isValidPreCheckVal(pc.items, 'body') &&
+            isValidPreCheckVal(pc.items, 'liquid')
+          )
+        )
+      );
+    }
+
+    // Public-safe handover summary ONLY (strictly NO signature, photos, receiverName, receiverId, deliveredBy).
+    function isValidPublicHandover(h) {
+      return h == null || (
+        h is map &&
+        h.keys().hasOnly(['pinVerified', 'delegated', 'postChecks', 'hasSignature', 'at']) &&
+        h.keys().hasAll(['pinVerified', 'delegated', 'postChecks', 'hasSignature', 'at']) &&
+        h.pinVerified is bool &&
+        h.delegated is bool &&
+        h.postChecks is list &&
+        h.postChecks.size() <= 15 &&
+        (h.postChecks.size() == 0 || isValidString(h.postChecks[0], 1, 60)) &&
+        h.hasSignature is bool &&
+        isValidNullableTimestampOrIso(h.at)
+      );
+    }
+
+    // Private full handover record stored ONLY on shops/{shopId}/tickets/{ticketId}.
+    function isValidPrivateHandover(h) {
+      return h == null || (
+        h is map &&
+        h.keys().hasOnly([
+          'pinVerified',
+          'delegated',
+          'receiverName',
+          'receiverId',
+          'postChecks',
+          'photos',
+          'signature',
+          'deliveredBy',
+          'at'
+        ]) &&
+        h.keys().hasAll(['pinVerified', 'delegated', 'postChecks', 'at']) &&
+        h.pinVerified is bool &&
+        h.delegated is bool &&
+        (!('receiverName' in h) || isValidString(h.receiverName, 0, 120)) &&
+        (!('receiverId' in h) || isValidString(h.receiverId, 0, 60)) &&
+        h.postChecks is list &&
+        h.postChecks.size() <= 15 &&
+        (h.postChecks.size() == 0 || isValidString(h.postChecks[0], 1, 60)) &&
+        (!('photos' in h) || (h.photos is list && h.photos.size() <= 5)) &&
+        (!('signature' in h) || isValidSignatureString(h.signature)) &&
+        (!('deliveredBy' in h) || isValidString(h.deliveredBy, 0, 100)) &&
+        isValidNullableTimestampOrIso(h.at)
+      );
+    }
+
+    function isValidCustomerRating(r) {
+      return r == null || (
+        r is map &&
+        r.keys().hasOnly(['stars', 'pct', 'note', 'at']) &&
+        r.keys().hasAll(['stars', 'pct', 'at']) &&
+        isValidInt(r.stars, 1, 5) &&
+        isValidNumber(r.pct, 0, 100) &&
+        (!('note' in r) || isValidString(r.note, 0, 400)) &&
+        isValidTimestampOrIso(r.at)
+      );
+    }
+
+    // ---- 1. Shop Validator ----
+    function isValidShop(data) {
+      return hasOnlyAllowedFields(data, [
+               'ownerUid',
+               'shopName',
+               'phone',
+               'address',
+               'workingHours',
+               'currency',
+               'countryIso',
+               'plan',
+               'billingCycle',
+               'subscriptionStatus',
+               'trialUsed',
+               'trialEndsAt',
+               'paidEndsAt',
+               'ticketsCount',
+               'ownerName',
+               'city',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'ownerUid',
+               'shopName',
+               'phone',
+               'address',
+               'currency',
+               'countryIso',
+               'plan',
+               'billingCycle',
+               'subscriptionStatus',
+               'trialUsed',
+               'ticketsCount',
+               'updatedAt'
+             ]) &&
+             isValidString(data.ownerUid, 1, 128) &&
+             isValidString(data.shopName, 0, 120) &&
+             isValidString(data.phone, 0, 32) &&
+             isValidString(data.address, 0, 250) &&
+             isValidOptionalString(data, 'workingHours', 0, 150) &&
+             isValidString(data.currency, 1, 16) &&
+             isValidString(data.countryIso, 2, 8) &&
+             data.plan in ['free', 'shop', 'center'] &&
+             data.billingCycle in ['monthly', 'yearly'] &&
+             data.subscriptionStatus in ['free', 'trial', 'active', 'expired', 'suspended'] &&
+             data.trialUsed is bool &&
+             isValidOptionalNullableDate(data, 'trialEndsAt') &&
+             isValidOptionalNullableDate(data, 'paidEndsAt') &&
+             isValidInt(data.ticketsCount, 0, 10000000) &&
+             isValidOptionalString(data, 'ownerName', 0, 100) &&
+             isValidOptionalString(data, 'city', 0, 100) &&
+             (!('createdAt' in data) || isValidTimestampOrIso(data.createdAt)) &&
+             isValidTimestampOrIso(data.updatedAt);
+    }
+
+    // Prevents shop owners from self-activating paid plans on shop creation.
+    function isValidOwnerShopCreate(data) {
+      return data.ownerUid == request.auth.uid &&
+             data.get('paidEndsAt', null) == null &&
+             (
+               // Standard free tier onboarding
+               (
+                 data.subscriptionStatus == 'free' &&
+                 data.plan == 'free' &&
+                 data.trialUsed == false &&
+                 data.get('trialEndsAt', null) == null
+               ) ||
+               // One-time initial trial onboarding
+               (
+                 data.subscriptionStatus == 'trial' &&
+                 data.plan in ['shop', 'center'] &&
+                 data.trialUsed == true &&
+                 data.get('trialEndsAt', null) != null
+               )
+             );
+    }
+
+    // Prevents shop owners from escalating subscriptionStatus to 'active',
+    // extending trial/paid dates, resetting trialUsed, or unsuspending themselves.
+    function isValidOwnerShopUpdate() {
+      let prev = resource.data;
+      let next = request.resource.data;
+      return next.ownerUid == prev.ownerUid &&
+             (!('createdAt' in prev) || next.get('createdAt', null) == prev.createdAt) &&
+             next.get('paidEndsAt', null) == prev.get('paidEndsAt', null) &&
+             (
+               // Case A: Profile / ticketsCount update only (all subscription fields unchanged)
+               (
+                 next.plan == prev.plan &&
+                 next.billingCycle == prev.billingCycle &&
+                 next.subscriptionStatus == prev.subscriptionStatus &&
+                 next.trialUsed == prev.trialUsed &&
+                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null)
+               ) ||
+               // Case B: One-time trial activation (only when trialUsed was false and status was 'free')
+               (
+                 prev.trialUsed == false &&
+                 prev.subscriptionStatus == 'free' &&
+                 next.subscriptionStatus == 'trial' &&
+                 next.trialUsed == true &&
+                 next.plan in ['shop', 'center'] &&
+                 next.get('trialEndsAt', null) != null
+               ) ||
+               // Case C: Downgrade / remain on free plan (never allowed if suspended)
+               (
+                 prev.subscriptionStatus != 'suspended' &&
+                 next.subscriptionStatus == 'free' &&
+                 next.plan == 'free' &&
+                 next.trialUsed == prev.trialUsed &&
+                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null)
+               ) ||
+               // Case D: Transition own trial to expired (never allowed if suspended)
+               (
+                 prev.subscriptionStatus == 'trial' &&
+                 next.subscriptionStatus == 'expired' &&
+                 next.trialUsed == true &&
+                 next.plan == prev.plan &&
+                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null)
+               )
+             );
+    }
+
+    // ---- 2. Private Ticket Validator ----
+    function isValidTicket(data, ticketId) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'ticketNo',
+               'pickupPin',
+               'customerName',
+               'customerPhone',
+               'deviceType',
+               'brandModel',
+               'color',
+               'serial',
+               'lockType',
+               'lockPin',
+               'lockPattern',
+               'checklist',
+               'preCheck',
+               'dataBackupAck',
+               'intakeSignature',
+               'intakeSignedAt',
+               'receivedBy',
+               'issue',
+               'notes',
+               'estimatedCost',
+               'partsCost',
+               'deposit',
+               'warrantyDays',
+               'technician',
+               'branchId',
+               'branchName',
+               'status',
+               'durationMinutes',
+               'readyAt',
+               'dueDate',
+               'deliveredAt',
+               'deliveryMarkedAt',
+               'deliveryAutoConfirmAt',
+               'deliveryConfirmation',
+               'handover',
+               'customerRating',
+               'photos',
+               'photosCount',
+               'customerApproval',
+               'history',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'ticketNo',
+               'customerName',
+               'customerPhone',
+               'deviceType',
+               'brandModel',
+               'issue',
+               'estimatedCost',
+               'deposit',
+               'status',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             (!('id' in data) || (data.id is string && data.id == ticketId)) &&
+             isValidString(data.ticketNo, 1, 40) &&
+             isValidOptionalString(data, 'pickupPin', 0, 16) &&
+             isValidString(data.customerName, 0, 120) &&
+             isValidString(data.customerPhone, 0, 40) &&
+             data.deviceType in ['mobile', 'laptop', 'tablet', 'watch', 'other'] &&
+             isValidString(data.brandModel, 0, 120) &&
+             isValidOptionalString(data, 'color', 0, 60) &&
+             isValidOptionalString(data, 'serial', 0, 80) &&
+             (!('lockType' in data) || data.lockType in ['none', 'pin', 'pattern', 'password']) &&
+             isValidOptionalString(data, 'lockPin', 0, 64) &&
+             isValidOptionalList(data, 'lockPattern', 9) &&
+             isValidOptionalList(data, 'checklist', 30) &&
+             (!('preCheck' in data) || isValidPreCheck(data.preCheck)) &&
+             (!('dataBackupAck' in data) || data.dataBackupAck is bool) &&
+             (!('intakeSignature' in data) || isValidSignatureString(data.intakeSignature)) &&
+             isValidOptionalNullableDate(data, 'intakeSignedAt') &&
+             isValidOptionalString(data, 'receivedBy', 0, 100) &&
+             isValidString(data.issue, 0, 1000) &&
+             isValidOptionalString(data, 'notes', 0, 2000) &&
+             isValidNumber(data.estimatedCost, 0, 10000000) &&
+             isValidOptionalNumber(data, 'partsCost', 0, 10000000) &&
+             isValidNumber(data.deposit, 0, 10000000) &&
+             isValidOptionalNumber(data, 'warrantyDays', 0, 3650) &&
+             isValidOptionalString(data, 'technician', 0, 100) &&
+             isValidOptionalString(data, 'branchId', 0, 64) &&
+             isValidOptionalString(data, 'branchName', 0, 120) &&
+             isValidTicketStatus(data.status) &&
+             isValidOptionalNumber(data, 'durationMinutes', 0, 525600) &&
+             isValidOptionalNullableDate(data, 'readyAt') &&
+             isValidOptionalDueDate(data, 'dueDate') &&
+             isValidOptionalNullableDate(data, 'deliveredAt') &&
+             isValidOptionalNullableDate(data, 'deliveryMarkedAt') &&
+             isValidOptionalNullableDate(data, 'deliveryAutoConfirmAt') &&
+             (!('deliveryConfirmation' in data) || isValidDeliveryConfirmation(data.deliveryConfirmation)) &&
+             (!('handover' in data) || isValidPrivateHandover(data.handover)) &&
+             (!('customerRating' in data) || isValidCustomerRating(data.customerRating)) &&
+             isValidOptionalList(data, 'photos', 10) &&
+             isValidOptionalInt(data, 'photosCount', 0, 50) &&
+             (!('customerApproval' in data) || isValidCustomerApproval(data.customerApproval)) &&
+             isValidOptionalList(data, 'history', 100) &&
+             isValidTimestampOrIso(data.createdAt) &&
+             isValidTimestampOrIso(data.updatedAt);
+    }
+
+    // ---- 3. Expense Validator ----
+    function isValidExpense(data, expenseId) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'title',
+               'category',
+               'amount',
+               'date',
+               'notes',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, ['title', 'category', 'amount', 'date']) &&
+             (!('id' in data) || (data.id is string && data.id == expenseId)) &&
+             isValidString(data.title, 1, 150) &&
+             isValidString(data.category, 0, 80) &&
+             isValidNumber(data.amount, 0, 10000000) &&
+             (isValidShortDateString(data.date) || isValidTimestampOrIso(data.date)) &&
+             isValidOptionalString(data, 'notes', 0, 500) &&
+             (!('createdAt' in data) || isValidTimestampOrIso(data.createdAt)) &&
+             (!('updatedAt' in data) || isValidTimestampOrIso(data.updatedAt));
+    }
+
+    // ---- 4. Inventory Item Validator ----
+    function isValidInventoryItem(data, itemId) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'name',
+               'sku',
+               'qty',
+               'minQty',
+               'buyPrice',
+               'sellPrice',
+               'notes',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, ['name', 'qty', 'minQty', 'buyPrice', 'sellPrice']) &&
+             (!('id' in data) || (data.id is string && data.id == itemId)) &&
+             isValidString(data.name, 1, 150) &&
+             isValidOptionalString(data, 'sku', 0, 60) &&
+             isValidInt(data.qty, 0, 1000000) &&
+             isValidInt(data.minQty, 0, 1000000) &&
+             isValidNumber(data.buyPrice, 0, 10000000) &&
+             isValidNumber(data.sellPrice, 0, 10000000) &&
+             isValidOptionalString(data, 'notes', 0, 500) &&
+             (!('createdAt' in data) || isValidTimestampOrIso(data.createdAt)) &&
+             (!('updatedAt' in data) || isValidTimestampOrIso(data.updatedAt));
+    }
+
+    // ---- 5. Public Tracking Mirror Validator ----
+    // Strictly forbids private fields (partsCost, lockPin, lockPattern, pickupPin,
+    // intakeSignature, notes, customerPhone, receiverName, receiverId, handover.signature).
+    function isValidPublicTracking(data, ticketCode) {
+      return hasOnlyAllowedFields(data, [
+               'shopId',
+               'ticketId',
+               'ticketNo',
+               'customerName',
+               'shopName',
+               'shopPhone',
+               'shopAddress',
+               'shopHours',
+               'branchName',
+               'currency',
+               'brandModel',
+               'issue',
+               'status',
+               'estimatedCost',
+               'deposit',
+               'warrantyDays',
+               'durationMinutes',
+               'preCheck',
+               'hasPickupPin',
+               'hasIntakeSignature',
+               'handover',
+               'readyAt',
+               'deliveredAt',
+               'deliveryMarkedAt',
+               'deliveryAutoConfirmAt',
+               'deliveryConfirmation',
+               'customerApproval',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'shopId',
+               'ticketId',
+               'ticketNo',
+               'shopName',
+               'currency',
+               'brandModel',
+               'issue',
+               'status',
+               'estimatedCost',
+               'deposit',
+               'warrantyDays',
+               'durationMinutes',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             isValidString(data.shopId, 1, 128) &&
+             isValidString(data.ticketId, 1, 128) &&
+             isValidString(data.ticketNo, 1, 40) &&
+             data.ticketNo == ticketCode &&
+             isValidOptionalString(data, 'customerName', 0, 120) &&
+             isValidString(data.shopName, 0, 120) &&
+             isValidOptionalString(data, 'shopPhone', 0, 32) &&
+             isValidOptionalString(data, 'shopAddress', 0, 250) &&
+             isValidOptionalString(data, 'shopHours', 0, 150) &&
+             isValidOptionalString(data, 'branchName', 0, 120) &&
+             isValidString(data.currency, 1, 16) &&
+             isValidString(data.brandModel, 0, 120) &&
+             isValidString(data.issue, 0, 1000) &&
+             isValidTicketStatus(data.status) &&
+             isValidNumber(data.estimatedCost, 0, 10000000) &&
+             isValidNumber(data.deposit, 0, 10000000) &&
+             isValidNumber(data.warrantyDays, 0, 3650) &&
+             isValidNumber(data.durationMinutes, 0, 525600) &&
+             (!('preCheck' in data) || isValidPreCheck(data.preCheck)) &&
+             (!('hasPickupPin' in data) || data.hasPickupPin is bool) &&
+             (!('hasIntakeSignature' in data) || data.hasIntakeSignature is bool) &&
+             (!('handover' in data) || isValidPublicHandover(data.handover)) &&
+             isValidOptionalNullableDate(data, 'readyAt') &&
+             isValidOptionalNullableDate(data, 'deliveredAt') &&
+             isValidOptionalNullableDate(data, 'deliveryMarkedAt') &&
+             isValidOptionalNullableDate(data, 'deliveryAutoConfirmAt') &&
+             (!('deliveryConfirmation' in data) || isValidDeliveryConfirmation(data.deliveryConfirmation)) &&
+             (!('customerApproval' in data) || isValidCustomerApproval(data.customerApproval)) &&
+             isValidTimestampOrIso(data.createdAt) &&
+             isValidTimestampOrIso(data.updatedAt);
+    }
+
+    // Strict public customer approval transition:
+    // Allowed ONLY while ticket is 'awaiting_approval', ONLY modifying the 4 approval fields,
+    // and enforcing consistency between status, decision, readyAt, and quoted estimatedCost.
+    function isValidPublicCustomerApprovalUpdate() {
+      let prev = resource.data;
+      let next = request.resource.data;
+      return prev.status == 'awaiting_approval' &&
+             next.diff(prev).affectedKeys().hasOnly([
+               'status',
+               'customerApproval',
+               'readyAt',
+               'updatedAt'
+             ]) &&
+             next.customerApproval != null &&
+             next.customerApproval.amount == prev.estimatedCost &&
+             (
+               (
+                 next.status == 'repairing' &&
+                 next.customerApproval.decision == 'approved' &&
+                 next.readyAt != null
+               ) ||
+               (
+                 next.status == 'rejected' &&
+                 next.customerApproval.decision == 'rejected' &&
+                 next.readyAt == null
+               )
+             );
+    }
+
+    // Strict public customer delivery confirmation/dispute transition:
+    // Allowed ONLY while ticket is 'delivery_pending', ONLY modifying the 4 delivery
+    // response fields, and enforcing consistency between status, deliveryConfirmation.status,
+    // and deliveredAt (cannot tamper with cost, deposit, identity, or branch fields).
+    function isValidPublicDeliveryResponseUpdate() {
+      let prev = resource.data;
+      let next = request.resource.data;
+      return prev.status == 'delivery_pending' &&
+             next.diff(prev).affectedKeys().hasOnly([
+               'status',
+               'deliveredAt',
+               'deliveryConfirmation',
+               'updatedAt'
+             ]) &&
+             next.get('deliveryConfirmation', null) != null &&
+             (
+               (
+                 next.status == 'delivered' &&
+                 next.deliveryConfirmation.status == 'confirmed_by_customer' &&
+                 next.get('deliveredAt', null) != null
+               ) ||
+               (
+                 next.status == 'delivery_disputed' &&
+                 next.deliveryConfirmation.status == 'disputed' &&
+                 next.get('deliveredAt', null) == null
+               )
+             );
+    }
+
+    // ---- 6. Public Storefront Validator ----
+    // Strictly allows ONLY public-safe storefront metadata & For-Sale product summaries (NO buyPrice).
+    function isValidStorefrontProduct(item) {
+      return item is map &&
+             item.keys().hasOnly([
+               'id',
+               'name',
+               'category',
+               'condition',
+               'sellPrice',
+               'qty',
+               'warranty',
+               'description',
+               'forSale'
+             ]) &&
+             item.keys().hasAll(['id', 'name', 'sellPrice', 'qty', 'forSale']) &&
+             isValidString(item.id, 0, 80) &&
+             isValidString(item.name, 0, 140) &&
+             (!('category' in item) || isValidString(item.category, 0, 60)) &&
+             (!('condition' in item) || isValidString(item.condition, 0, 50)) &&
+             isValidNumber(item.sellPrice, 0, 10000000) &&
+             isValidNumber(item.qty, 0, 1000000) &&
+             (!('warranty' in item) || isValidString(item.warranty, 0, 80)) &&
+             (!('description' in item) || isValidString(item.description, 0, 260)) &&
+             item.forSale == true;
+    }
+
+    function isValidPublicStorefront(data, shopCode) {
+      return hasOnlyAllowedFields(data, [
+               'ownerUid',
+               'shopId',
+               'shopCode',
+               'shopName',
+               'currency',
+               'products',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'ownerUid',
+               'shopId',
+               'shopCode',
+               'shopName',
+               'currency',
+               'products',
+               'updatedAt'
+             ]) &&
+             isValidString(data.ownerUid, 1, 128) &&
+             isValidString(data.shopId, 1, 128) &&
+             isValidString(data.shopCode, 2, 40) &&
+             data.shopCode == shopCode &&
+             isValidString(data.shopName, 0, 120) &&
+             isValidString(data.currency, 1, 16) &&
+             data.products is list &&
+             data.products.size() <= 120 &&
+             (
+               data.products.size() == 0 ||
+               (
+                 isValidStorefrontProduct(data.products[0]) &&
+                 isValidStorefrontProduct(data.products[data.products.size() - 1])
+               )
+             ) &&
+             isValidTimestampOrIso(data.updatedAt);
+    }
+
+    // ---- 7. Public Store Order Validator ----
+    function isValidPublicStoreOrder(data) {
+      return hasOnlyAllowedFields(data, [
+               'shopCode',
+               'productId',
+               'productName',
+               'qty',
+               'unitPrice',
+               'totalAmount',
+               'customerName',
+               'customerPhone',
+               'deliveryMethod',
+               'note',
+               'status',
+               'at'
+             ]) &&
+             hasRequiredFields(data, [
+               'shopCode',
+               'productId',
+               'productName',
+               'qty',
+               'unitPrice',
+               'totalAmount',
+               'customerName',
+               'customerPhone',
+               'deliveryMethod',
+               'note',
+               'status',
+               'at'
+             ]) &&
+             isValidString(data.shopCode, 2, 40) &&
+             isValidString(data.productId, 1, 80) &&
+             isValidString(data.productName, 1, 140) &&
+             isValidInt(data.qty, 1, 99) &&
+             isValidNumber(data.unitPrice, 0, 10000000) &&
+             isValidNumber(data.totalAmount, 0, 990000000) &&
+             isValidString(data.customerName, 1, 100) &&
+             isValidString(data.customerPhone, 1, 30) &&
+             isValidString(data.deliveryMethod, 1, 60) &&
+             isValidString(data.note, 0, 300) &&
+             data.status in ['pending', 'confirmed', 'completed', 'cancelled'] &&
+             isValidTimestampOrIso(data.at);
+    }
+
+    function isValidStoreOrderStatusTransition() {
+      let prev = resource.data.status;
+      let next = request.resource.data.status;
+      return next == prev ||
+             (prev == 'pending' && next in ['confirmed', 'completed', 'cancelled']) ||
+             (prev == 'confirmed' && next in ['completed', 'cancelled']);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Multi-tenant Shops
+    match /shops/{shopId} {
+      allow read: if isSuperAdmin() || isOwner(resource.data.ownerUid);
+
+      allow create: if isValidShop(request.resource.data) && (
+                       isSuperAdmin() ||
+                       (isAuthenticated() && isValidOwnerShopCreate(request.resource.data))
+                     );
+
+      allow update: if isValidShop(request.resource.data) && (
+                       isSuperAdmin() ||
+                       (
+                         isOwner(resource.data.ownerUid) &&
+                         isValidOwnerShopUpdate()
+                       )
+                     );
+
+      allow delete: if isSuperAdmin();
+
+      // 2. Private Repair Tickets (NEVER public)
+      match /tickets/{ticketId} {
+        allow read: if isSuperAdmin() || isShopOwner(shopId);
+
+        allow create: if (isSuperAdmin() || isShopOwner(shopId)) &&
+                         isValidTicket(request.resource.data, ticketId);
+
+        allow update: if (isSuperAdmin() || isShopOwner(shopId)) &&
+                         isValidTicket(request.resource.data, ticketId) &&
+                         (!('id' in resource.data) || request.resource.data.get('id', null) == resource.data.id) &&
+                         request.resource.data.createdAt == resource.data.createdAt;
+
+        allow delete: if isSuperAdmin() || isShopOwner(shopId);
+      }
+
+      // 3a. Private Shop Expenses (NEVER public)
+      match /expenses/{expenseId} {
+        allow read: if isSuperAdmin() || isShopOwner(shopId);
+
+        allow create: if (isSuperAdmin() || isShopOwner(shopId)) &&
+                         isValidExpense(request.resource.data, expenseId);
+
+        allow update: if (isSuperAdmin() || isShopOwner(shopId)) &&
+                         isValidExpense(request.resource.data, expenseId) &&
+                         (!('id' in resource.data) || request.resource.data.get('id', null) == resource.data.id) &&
+                         (!('createdAt' in resource.data) || request.resource.data.get('createdAt', null) == resource.data.createdAt);
+
+        allow delete: if isSuperAdmin() || isShopOwner(shopId);
+      }
+
+      // 3b. Private Spare Parts Inventory (NEVER public)
+      match /inventory/{itemId} {
+        allow read: if isSuperAdmin() || isShopOwner(shopId);
+
+        allow create: if (isSuperAdmin() || isShopOwner(shopId)) &&
+                         isValidInventoryItem(request.resource.data, itemId);
+
+        allow update: if (isSuperAdmin() || isShopOwner(shopId)) &&
+                         isValidInventoryItem(request.resource.data, itemId) &&
+                         (!('id' in resource.data) || request.resource.data.get('id', null) == resource.data.id) &&
+                         (!('createdAt' in resource.data) || request.resource.data.get('createdAt', null) == resource.data.createdAt);
+
+        allow delete: if isSuperAdmin() || isShopOwner(shopId);
+      }
+    }
+
+    // 4. Public-Safe Customer Tracking Mirror
+    match /public_tracking/{ticketCode} {
+      // Single-document lookup by exact ticketCode only; listing is strictly forbidden.
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if isValidPublicTracking(request.resource.data, ticketCode) && (
+                       isSuperAdmin() ||
+                       isShopOwner(request.resource.data.shopId)
+                     );
+
+      allow update: if isValidPublicTracking(request.resource.data, ticketCode) && (
+                       // Super admin full valid update (keeps immutable identity keys intact unless admin overrides)
+                       isSuperAdmin() ||
+                       // Shop owner update for their own shop's tracking doc
+                       (
+                         isShopOwner(resource.data.shopId) &&
+                         areImmutableFieldsUnchanged(['shopId', 'ticketId', 'ticketNo', 'createdAt'])
+                       ) ||
+                       // Public customer approval/rejection ONLY while awaiting_approval
+                       isValidPublicCustomerApprovalUpdate() ||
+                       // Public customer delivery confirmation/dispute ONLY while delivery_pending
+                       isValidPublicDeliveryResponseUpdate()
+                     );
+
+      allow delete: if isSuperAdmin() || isShopOwner(resource.data.shopId);
+    }
+
+    // 5. Public-Safe Shop Storefronts (For-Sale catalog only; NO buyPrice)
+    match /public_storefronts/{shopCode} {
+      // Single-document lookup by exact shopCode only; listing is strictly forbidden.
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if isValidPublicStorefront(request.resource.data, shopCode) && (
+                       isSuperAdmin() ||
+                       (
+                         isAuthenticated() &&
+                         request.resource.data.ownerUid == request.auth.uid &&
+                         (
+                           isShopOwner(request.resource.data.shopId) ||
+                           request.resource.data.shopId == ('shop_' + request.auth.uid)
+                         )
+                       )
+                     );
+
+      allow update: if isValidPublicStorefront(request.resource.data, shopCode) && (
+                       isSuperAdmin() ||
+                       (
+                         isOwner(resource.data.ownerUid) &&
+                         areImmutableFieldsUnchanged(['ownerUid', 'shopId', 'shopCode'])
+                       )
+                     );
+
+      allow delete: if isSuperAdmin() || isOwner(resource.data.ownerUid);
+    }
+
+    // 6. Public Store Purchase Orders (Write-only for customers; private PII restricted to shop owner & admin)
+    match /public_store_orders/{orderId} {
+      // Strictly deny public read/list so customerPhone and customerName are never leaked.
+      allow read: if isSuperAdmin() || isStorefrontOwner(resource.data.shopCode);
+
+      // Public customers may submit new orders ONLY with status == 'pending' and strictly validated fields.
+      allow create: if isValidPublicStoreOrder(request.resource.data) &&
+                       request.resource.data.status == 'pending';
+
+      // Only Super Admin or the verified storefront owner may update order status;
+      // order details and customer PII remain immutable for non-admins.
+      allow update: if isValidPublicStoreOrder(request.resource.data) && (
+                       isSuperAdmin() ||
+                       (
+                         isStorefrontOwner(resource.data.shopCode) &&
+                         areImmutableFieldsUnchanged([
+                           'shopCode',
+                           'productId',
+                           'productName',
+                           'qty',
+                           'unitPrice',
+                           'totalAmount',
+                           'customerName',
+                           'customerPhone',
+                           'deliveryMethod',
+                           'note',
+                           'at'
+                         ]) &&
+                         isValidStoreOrderStatusTransition()
+                       )
+                     );
+
+      allow delete: if isSuperAdmin() || isStorefrontOwner(resource.data.shopCode);
+    }
+
+    // 7. Default Deny Everything Else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

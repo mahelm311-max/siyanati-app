@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#090B10">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="صيانتي برو">
+  <title>صيانتي برو — إدارة مراكز صيانة الموبايل واللابتوب</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('siyanati_theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top App Bar -->
+    <header class="app-header">
+      <div class="brand-wrap">
+        <img src="./assets/icon.svg" alt="صيانتي برو" class="brand-icon">
+        <div class="brand-text">
+          <div class="brand-title" id="header-brand-title">صيانتي</div>
+          <div class="brand-sub" id="header-shop-name">جاري التحميل...</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="btn-theme-toggle" class="icon-pill" onclick="SiyanatiApp.toggleTheme()" title="تبديل المظهر الفاتح / الداكن" aria-label="تبديل المظهر">
+          <svg class="theme-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+        <button id="btn-portal-toggle" class="portal-pill" onclick="SiyanatiApp.openCustomerPortal()" title="شاشة العميل لمتابعة الوقت المتبقي على جهازه">
+          شاشة العميل
+        </button>
+        <button id="btn-role-toggle" class="role-pill owner" onclick="SiyanatiApp.toggleRoleQuick()" title="التبديل بين وضع المدير ووضع الفني">
+          <span class="dot owner"></span> المدير
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Dynamic View -->
+    <main id="app-main" class="app-main"></main>
+
+    <!-- Floating Glass Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="التنقل الرئيسي">
+      <button class="nav-btn active" data-tab="home" onclick="SiyanatiApp.setTab('home')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/></svg>
+        <span>الأجهزة</span>
+      </button>
+      <button class="nav-btn" data-tab="customers" onclick="SiyanatiApp.setTab('customers')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+        <span>الضمان</span>
+      </button>
+      <button class="nav-btn nav-fab" data-tab="new" onclick="SiyanatiApp.setTab('new')">
+        <div class="fab-circle">+</div>
+        <span>استلام</span>
+      </button>
+      <button class="nav-btn" data-tab="finance" onclick="SiyanatiApp.setTab('finance')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+        <span>الأرباح</span>
+      </button>
+      <button class="nav-btn" data-tab="settings" onclick="SiyanatiApp.setTab('settings')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>الإعدادات</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Ticket Detail Modal -->
+  <div id="detail-modal" class="modal-backdrop" onclick="if(event.target===this) SiyanatiApp.closeDetail()"></div>
+
+  <!-- Receipt Preview Modal -->
+  <div id="receipt-modal" class="modal-backdrop" onclick="if(event.target===this) SiyanatiApp.closeReceiptModal()"></div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Dedicated Print Container (Visible only during print) -->
+  <div id="print-area" class="print-area"></div>
+
+  <script src="./js/db.js"></script>
+  <script src="./js/firebase-config.js"></script>
+  <script src="./js/firebase-sync.js"></script>
+  <script src="./js/qr.js"></script>
+  <script src="./js/pattern.js"></script>
+  <script src="./js/signature.js"></script>
+  <script src="./js/receipt.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

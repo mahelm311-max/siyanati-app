@@ -1,0 +1,22 @@
+{
+  "name": "siyanati-pro",
+  "version": "1.0.0",
+  "description": "صيانتي برو - تطبيق إدارة محلات صيانة الموبايلات واللابتوب (Android + iOS + PWA)",
+  "private": true,
+  "scripts": {
+    "dev": "npx serve .",
+    "cap:add:android": "npx cap add android",
+    "cap:add:ios": "npx cap add ios",
+    "cap:sync": "npx cap sync",
+    "cap:open:android": "npx cap open android",
+    "cap:open:ios": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/ios": "^6.0.0"
+  }
+}
