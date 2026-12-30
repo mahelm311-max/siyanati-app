@@ -1,9 +1,10 @@
-const CACHE_NAME = 'siyanati-pro-v8';
+const CACHE_NAME = 'siyanati-pro-v9';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './css/styles.css',
+  './js/security.js',
   './js/db.js',
   './js/firebase-config.js',
   './js/firebase-sync.js',

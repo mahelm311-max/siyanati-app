@@ -384,6 +384,103 @@
     }
   }
 
+  async function submitPublicAdRequest(ad) {
+    if (!connected || !fbDb || !ad || !ad.id) return false;
+    try {
+      await fbDb.collection('ad_requests').doc(String(ad.id)).set({
+        id: String(ad.id),
+        adCode: String(ad.adCode || '').slice(0, 24),
+        packageId: String(ad.packageId || 'featured_7d').slice(0, 32),
+        durationDays: Math.max(1, Math.min(90, Number(ad.durationDays) || 7)),
+        price: Math.max(0, Number(ad.price) || 0),
+        currency: String(ad.currency || 'ج.م').slice(0, 10),
+        countryIso: String(ad.countryIso || 'EG').slice(0, 10),
+        advertiserName: String(ad.advertiserName || '').slice(0, 80),
+        advertiserPhone: String(ad.advertiserPhone || '').slice(0, 32),
+        advertiserEmail: String(ad.advertiserEmail || '').slice(0, 100),
+        title: String(ad.title || '').slice(0, 80),
+        description: String(ad.description || '').slice(0, 200),
+        ctaType: String(ad.ctaType || 'whatsapp').slice(0, 20),
+        ctaValue: String(ad.ctaValue || '').slice(0, 200),
+        ctaLabel: String(ad.ctaLabel || '').slice(0, 40),
+        targetCountry: String(ad.targetCountry || 'ALL').slice(0, 10),
+        targetAudience: String(ad.targetAudience || 'all').slice(0, 20),
+        paymentMethod: String(ad.paymentMethod || '').slice(0, 80),
+        paymentRef: String(ad.paymentRef || '').slice(0, 80),
+        status: 'pending',
+        createdAt: ad.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      });
+      return true;
+    } catch (e) {
+      console.warn('submitPublicAdRequest failed:', e.message);
+      return false;
+    }
+  }
+
+  async function syncPublicAd(ad) {
+    if (!connected || !fbDb || !ad || !ad.id) return false;
+    try {
+      const id = String(ad.id);
+      if (ad.status === 'approved') {
+        await fbDb.collection('public_ads').doc(id).set({
+          id,
+          adCode: String(ad.adCode || '').slice(0, 24),
+          packageId: String(ad.packageId || 'featured_7d'),
+          durationDays: Number(ad.durationDays) || 7,
+          advertiserName: String(ad.advertiserName || '').slice(0, 80),
+          title: String(ad.title || '').slice(0, 80),
+          description: String(ad.description || '').slice(0, 200),
+          ctaType: String(ad.ctaType || 'whatsapp'),
+          ctaValue: String(ad.ctaValue || '').slice(0, 200),
+          ctaLabel: String(ad.ctaLabel || '').slice(0, 40),
+          targetCountry: String(ad.targetCountry || 'ALL'),
+          targetAudience: String(ad.targetAudience || 'all'),
+          status: 'approved',
+          startsAt: ad.startsAt || new Date().toISOString(),
+          expiresAt: ad.expiresAt || null,
+          reviewedAt: ad.reviewedAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        }, { merge: true });
+      } else {
+        await fbDb.collection('public_ads').doc(id).delete().catch(() => {});
+      }
+      await fbDb.collection('ad_requests').doc(id).set({
+        status: String(ad.status || 'pending'),
+        reviewNote: String(ad.reviewNote || '').slice(0, 300),
+        reviewedBy: String(ad.reviewedBy || '').slice(0, 80),
+        reviewedAt: ad.reviewedAt || new Date().toISOString(),
+        startsAt: ad.startsAt || null,
+        expiresAt: ad.expiresAt || null,
+        updatedAt: new Date().toISOString()
+      }, { merge: true }).catch(() => {});
+      return true;
+    } catch (e) {
+      console.warn('syncPublicAd failed:', e.message);
+      return false;
+    }
+  }
+
+  async function fetchPublicAds() {
+    if (!connected || !fbDb) return null;
+    try {
+      const snap = await fbDb.collection('public_ads').where('status', '==', 'approved').limit(40).get();
+      return snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function fetchAllAdRequestsForAdmin() {
+    if (!connected || !fbDb) return null;
+    try {
+      const snap = await fbDb.collection('ad_requests').orderBy('createdAt', 'desc').limit(100).get();
+      return snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+    } catch (e) {
+      return null;
+    }
+  }
+
   global.SiyanatiCloud = {
     getSavedConfig,
     saveConfig,
@@ -401,6 +498,10 @@
     fetchPublicTicket,
     submitPublicCustomerApproval,
     submitPublicDeliveryResponse,
-    fetchAllShopsForAdmin
+    fetchAllShopsForAdmin,
+    submitPublicAdRequest,
+    syncPublicAd,
+    fetchPublicAds,
+    fetchAllAdRequestsForAdmin
   };
 })(window);

@@ -187,6 +187,88 @@ rules_version = '2';
 //      - note: string (required, 0..300, immutable)
 //      - status: string (required, 'pending' on create; enum 'pending'|'confirmed'|'completed'|'cancelled')
 //      - at: timestamp | ISO-8601 string (required, immutable)
+// 8. Collection: ad_requests/{adId}
+//    Document ID: adId
+//    Access:
+//      - create: Public advertisers submitting a sponsored ad request (status MUST be 'pending',
+//        strict schema/type/length bounds, no review fields)
+//      - read/update/delete: Authorized developers ONLY (primary developer mahelm311@gmail.com,
+//        custom claim admin==true/primaryDeveloper==true, or active platform_developers doc with permissions.ads==true)
+//    Contains advertiser PII & payment references (advertiserPhone, advertiserEmail, paymentRef) — NEVER public-readable.
+//    Fields:
+//      - id: string (optional, must match adId if present)
+//      - adCode: string (required, 2..24)
+//      - packageId: string (required, 2..32)
+//      - durationDays: int (required, 1..90)
+//      - price: number (required, 0..10000000)
+//      - currency: string (optional, 1..16)
+//      - countryIso: string (optional, 2..10)
+//      - advertiserName: string (required, 1..80)
+//      - advertiserPhone: string (required, 1..32)
+//      - advertiserEmail: string (optional, 0..100)
+//      - title: string (required, 1..80)
+//      - description: string (required, 1..200)
+//      - ctaType: string (required, enum 'whatsapp'|'phone'|'url'|'shop')
+//      - ctaValue: string (required, 1..200)
+//      - ctaLabel: string (optional, 0..40)
+//      - targetCountry: string (optional, 2..10)
+//      - targetAudience: string (required, enum 'all'|'customers'|'shops')
+//      - paymentMethod: string (optional, 0..80)
+//      - paymentRef: string (required, 1..80)
+//      - status: string (required, 'pending' on public create; enum 'pending'|'approved'|'rejected'|'paused'|'expired')
+//      - reviewNote: string (optional, 0..300; developer-only)
+//      - reviewedBy: string (optional, 0..80; developer-only)
+//      - reviewedAt: timestamp | ISO-8601 string | null (optional; developer-only)
+//      - startsAt: timestamp | ISO-8601 string | null (optional; developer-only)
+//      - expiresAt: timestamp | ISO-8601 string | null (optional; developer-only)
+//      - createdAt: timestamp | ISO-8601 string (required, immutable)
+//      - updatedAt: timestamp | ISO-8601 string (required)
+//
+// 9. Collection: public_ads/{adId}
+//    Document ID: adId
+//    Access:
+//      - read (get/list): Public ONLY where resource.data.status == 'approved' (or authorized ads developer)
+//      - create/update/delete: Authorized ads developers ONLY
+//    Strictly excludes private PII/payment fields (NO advertiserPhone, advertiserEmail, paymentRef, price, reviewNote).
+//    Fields:
+//      - id: string (optional, must match adId if present)
+//      - adCode: string (required, 2..24)
+//      - packageId: string (required, 2..32)
+//      - durationDays: int (required, 1..90)
+//      - advertiserName: string (required, 1..80)
+//      - title: string (required, 1..80)
+//      - description: string (required, 1..200)
+//      - ctaType: string (required, enum 'whatsapp'|'phone'|'url'|'shop')
+//      - ctaValue: string (required, 1..200)
+//      - ctaLabel: string (optional, 0..40)
+//      - targetCountry: string (optional, 2..10)
+//      - targetAudience: string (required, enum 'all'|'customers'|'shops')
+//      - status: string (required, enum 'approved'|'paused'|'expired')
+//      - startsAt: timestamp | ISO-8601 string (required)
+//      - expiresAt: timestamp | ISO-8601 string | null (optional)
+//      - reviewedAt: timestamp | ISO-8601 string | null (optional)
+//      - updatedAt: timestamp | ISO-8601 string (required)
+//
+// 10. Collection: platform_developers/{devId}
+//     Document ID: dev_primary_1, developer UID, developer email, or dev_* slot ID (max 5 slots)
+//     Access:
+//       - read: Primary developer OR authenticated verified active developer reading their own doc
+//       - create/update/delete: Primary developer ONLY (verified email mahelm311@gmail.com OR custom claim primaryDeveloper==true)
+//       - Primary developer doc (dev_primary_1 / mahelm311@gmail.com) can NEVER be deleted or disabled.
+//     Fields:
+//       - id: string (optional, must match devId if present)
+//       - uid: string (optional, 0..128)
+//       - slot: int (required, 1..5; slot 1 reserved for primary developer)
+//       - name: string (required, 1..100)
+//       - title: string (optional, 0..120)
+//       - email: string (required, valid email, 5..120)
+//       - isPrimary: bool (required; true ONLY for dev_primary_1 / mahelm311@gmail.com)
+//       - active: bool (required)
+//       - permissions: map (required, exact keys { shops, customers, ads, permissions } all bool;
+//         permissions.permissions MUST be false for non-primary developers)
+//       - createdAt: timestamp | ISO-8601 string (required, immutable)
+//       - updatedAt: timestamp | ISO-8601 string (optional)
+//       - lastLoginAt: timestamp | ISO-8601 string | null (optional)
 //
 // ===============================================================
 
@@ -205,14 +287,60 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    // Primary platform developer authority derived strictly from trusted Firebase Auth token claims.
+    function isPrimaryDeveloper() {
+      return isAuthenticated() && (
+        request.auth.token.get('primaryDeveloper', false) == true ||
+        (
+          request.auth.token.get('email', '') == 'mahelm311@gmail.com' &&
+          request.auth.token.get('email_verified', false) == true
+        )
+      );
+    }
+
     // Super admin authority derived strictly from trusted Firebase Auth token claims
     // (never from client-controlled Firestore document fields).
     function isSuperAdmin() {
-      return isAuthenticated() && (
-        request.auth.token.admin == true ||
-        (
-          request.auth.token.email == 'mahmoud@siyanati.app' &&
-          request.auth.token.email_verified == true
+      return isPrimaryDeveloper() || (
+        isAuthenticated() && (
+          request.auth.token.get('admin', false) == true ||
+          (
+            request.auth.token.get('email', '') == 'mahmoud@siyanati.app' &&
+            request.auth.token.get('email_verified', false) == true
+          )
+        )
+      );
+    }
+
+    // Verifies an active co-developer record in platform_developers (writable ONLY by isPrimaryDeveloper()).
+    function isActiveDeveloperDoc(devPath) {
+      return exists(devPath) &&
+             get(devPath).data.active == true &&
+             (
+               get(devPath).data.get('uid', '') == request.auth.uid ||
+               (
+                 request.auth.token.get('email_verified', false) == true &&
+                 get(devPath).data.get('email', '') == request.auth.token.get('email', '')
+               )
+             );
+    }
+
+    function isActiveDeveloperWithAdsPerm(devPath) {
+      return isActiveDeveloperDoc(devPath) &&
+             get(devPath).data.permissions is map &&
+             get(devPath).data.permissions.get('ads', false) == true;
+    }
+
+    // Authorized to review/manage Sponsored Ads (ad_requests & public_ads).
+    function isAuthorizedAdsDeveloper() {
+      return isSuperAdmin() || (
+        isAuthenticated() && (
+          isActiveDeveloperWithAdsPerm(/databases/$(database)/documents/platform_developers/$(request.auth.uid)) ||
+          (
+            request.auth.token.get('email_verified', false) == true &&
+            request.auth.token.get('email', '') != '' &&
+            isActiveDeveloperWithAdsPerm(/databases/$(database)/documents/platform_developers/$(request.auth.token.email))
+          )
         )
       );
     }
@@ -253,6 +381,13 @@ service cloud.firestore {
 
     function areImmutableFieldsUnchanged(fields) {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() >= 5 &&
+             email.size() <= 120 &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
     }
 
     function isValidString(val, minLen, maxLen) {
@@ -1004,6 +1139,222 @@ service cloud.firestore {
              (prev == 'confirmed' && next in ['completed', 'cancelled']);
     }
 
+    // ---- 8. Sponsored Ad Request Validator ----
+    function isValidAdRequest(data, adId) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'adCode',
+               'packageId',
+               'durationDays',
+               'price',
+               'currency',
+               'countryIso',
+               'advertiserName',
+               'advertiserPhone',
+               'advertiserEmail',
+               'title',
+               'description',
+               'ctaType',
+               'ctaValue',
+               'ctaLabel',
+               'targetCountry',
+               'targetAudience',
+               'paymentMethod',
+               'paymentRef',
+               'status',
+               'reviewNote',
+               'reviewedBy',
+               'reviewedAt',
+               'startsAt',
+               'expiresAt',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'adCode',
+               'packageId',
+               'durationDays',
+               'price',
+               'advertiserName',
+               'advertiserPhone',
+               'title',
+               'description',
+               'ctaType',
+               'ctaValue',
+               'targetAudience',
+               'paymentRef',
+               'status',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             (!('id' in data) || (data.id is string && data.id == adId)) &&
+             isValidString(data.adCode, 2, 24) &&
+             isValidString(data.packageId, 2, 32) &&
+             isValidInt(data.durationDays, 1, 90) &&
+             isValidNumber(data.price, 0, 10000000) &&
+             isValidOptionalString(data, 'currency', 1, 16) &&
+             isValidOptionalString(data, 'countryIso', 2, 10) &&
+             isValidString(data.advertiserName, 1, 80) &&
+             isValidString(data.advertiserPhone, 1, 32) &&
+             isValidOptionalString(data, 'advertiserEmail', 0, 100) &&
+             isValidString(data.title, 1, 80) &&
+             isValidString(data.description, 1, 200) &&
+             data.ctaType in ['whatsapp', 'phone', 'url', 'shop'] &&
+             isValidString(data.ctaValue, 1, 200) &&
+             isValidOptionalString(data, 'ctaLabel', 0, 40) &&
+             isValidOptionalString(data, 'targetCountry', 2, 10) &&
+             data.targetAudience in ['all', 'customers', 'shops'] &&
+             isValidOptionalString(data, 'paymentMethod', 0, 80) &&
+             isValidString(data.paymentRef, 1, 80) &&
+             data.status in ['pending', 'approved', 'rejected', 'paused', 'expired'] &&
+             isValidOptionalString(data, 'reviewNote', 0, 300) &&
+             isValidOptionalString(data, 'reviewedBy', 0, 80) &&
+             isValidOptionalNullableDate(data, 'reviewedAt') &&
+             isValidOptionalNullableDate(data, 'startsAt') &&
+             isValidOptionalNullableDate(data, 'expiresAt') &&
+             isValidTimestampOrIso(data.createdAt) &&
+             isValidTimestampOrIso(data.updatedAt);
+    }
+
+    // ---- 9. Public Sponsored Ad Validator ----
+    // Strictly forbids private advertiser PII & payment references.
+    function isValidPublicAd(data, adId) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'adCode',
+               'packageId',
+               'durationDays',
+               'advertiserName',
+               'title',
+               'description',
+               'ctaType',
+               'ctaValue',
+               'ctaLabel',
+               'targetCountry',
+               'targetAudience',
+               'status',
+               'startsAt',
+               'expiresAt',
+               'reviewedAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'adCode',
+               'packageId',
+               'durationDays',
+               'advertiserName',
+               'title',
+               'description',
+               'ctaType',
+               'ctaValue',
+               'targetAudience',
+               'status',
+               'startsAt',
+               'updatedAt'
+             ]) &&
+             (!('id' in data) || (data.id is string && data.id == adId)) &&
+             isValidString(data.adCode, 2, 24) &&
+             isValidString(data.packageId, 2, 32) &&
+             isValidInt(data.durationDays, 1, 90) &&
+             isValidString(data.advertiserName, 1, 80) &&
+             isValidString(data.title, 1, 80) &&
+             isValidString(data.description, 1, 200) &&
+             data.ctaType in ['whatsapp', 'phone', 'url', 'shop'] &&
+             isValidString(data.ctaValue, 1, 200) &&
+             isValidOptionalString(data, 'ctaLabel', 0, 40) &&
+             isValidOptionalString(data, 'targetCountry', 2, 10) &&
+             data.targetAudience in ['all', 'customers', 'shops'] &&
+             data.status in ['approved', 'paused', 'expired'] &&
+             isValidTimestampOrIso(data.startsAt) &&
+             isValidOptionalNullableDate(data, 'expiresAt') &&
+             isValidOptionalNullableDate(data, 'reviewedAt') &&
+             isValidTimestampOrIso(data.updatedAt);
+    }
+
+    // ---- 10. Platform Developer (5-Slot RBAC) Validator ----
+    function isValidDeveloperPermissions(perms, isPrimary) {
+      return perms is map &&
+             perms.keys().hasOnly(['shops', 'customers', 'ads', 'permissions']) &&
+             perms.keys().hasAll(['shops', 'customers', 'ads', 'permissions']) &&
+             perms.shops is bool &&
+             perms.customers is bool &&
+             perms.ads is bool &&
+             perms.permissions is bool &&
+             (isPrimary == true || perms.permissions == false);
+    }
+
+    function isValidPlatformDeveloper(data, devId) {
+      let isPrimarySlot = devId == 'dev_primary_1' || data.email == 'mahelm311@gmail.com';
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'uid',
+               'slot',
+               'name',
+               'title',
+               'email',
+               'isPrimary',
+               'active',
+               'permissions',
+               'createdAt',
+               'updatedAt',
+               'lastLoginAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'slot',
+               'name',
+               'email',
+               'isPrimary',
+               'active',
+               'permissions',
+               'createdAt'
+             ]) &&
+             (!('id' in data) || (data.id is string && data.id == devId)) &&
+             isValidOptionalString(data, 'uid', 0, 128) &&
+             isValidInt(data.slot, 1, 5) &&
+             isValidString(data.name, 1, 100) &&
+             isValidOptionalString(data, 'title', 0, 120) &&
+             isValidEmail(data.email) &&
+             data.isPrimary is bool &&
+             data.active is bool &&
+             (
+               (
+                 isPrimarySlot &&
+                 devId == 'dev_primary_1' &&
+                 data.email == 'mahelm311@gmail.com' &&
+                 data.slot == 1 &&
+                 data.isPrimary == true &&
+                 data.active == true
+               ) ||
+               (
+                 !isPrimarySlot &&
+                 data.slot >= 2 &&
+                 data.slot <= 5 &&
+                 data.isPrimary == false
+               )
+             ) &&
+             isValidDeveloperPermissions(data.permissions, data.isPrimary) &&
+             isValidTimestampOrIso(data.createdAt) &&
+             (!('updatedAt' in data) || isValidTimestampOrIso(data.updatedAt)) &&
+             isValidOptionalNullableDate(data, 'lastLoginAt');
+    }
+
+    // Prevents disabling, demoting, or stripping permissions from the primary developer record.
+    function isPrimaryDevProtectedOnUpdate(devId) {
+      let wasPrimary = devId == 'dev_primary_1' ||
+                       resource.data.email == 'mahelm311@gmail.com' ||
+                       resource.data.get('isPrimary', false) == true;
+      return !wasPrimary || (
+        request.resource.data.active == true &&
+        request.resource.data.isPrimary == true &&
+        request.resource.data.email == 'mahelm311@gmail.com' &&
+        request.resource.data.slot == 1 &&
+        request.resource.data.permissions.shops == true &&
+        request.resource.data.permissions.customers == true &&
+        request.resource.data.permissions.ads == true &&
+        request.resource.data.permissions.permissions == true
+      );
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -1165,7 +1516,81 @@ service cloud.firestore {
       allow delete: if isSuperAdmin() || isStorefrontOwner(resource.data.shopCode);
     }
 
-    // 7. Default Deny Everything Else
+    // 7. Sponsored Ad Requests (Public write-only pending submissions; developer-only review/management)
+    match /ad_requests/{adId} {
+      // Strictly deny public read/list so advertiserPhone, advertiserEmail, and paymentRef are never leaked.
+      allow read: if isAuthorizedAdsDeveloper();
+
+      // Public advertisers may submit ONLY strictly validated 'pending' requests without forged review fields.
+      allow create: if isValidAdRequest(request.resource.data, adId) && (
+                       isAuthorizedAdsDeveloper() ||
+                       (
+                         request.resource.data.status == 'pending' &&
+                         !request.resource.data.keys().hasAny([
+                           'reviewNote',
+                           'reviewedBy',
+                           'reviewedAt',
+                           'startsAt',
+                           'expiresAt'
+                         ])
+                       )
+                     );
+
+      // Only authorized developers may review/update ad requests; createdAt and id remain immutable.
+      allow update: if isAuthorizedAdsDeveloper() &&
+                       isValidAdRequest(request.resource.data, adId) &&
+                       (!('id' in resource.data) || request.resource.data.get('id', null) == resource.data.id) &&
+                       request.resource.data.createdAt == resource.data.createdAt;
+
+      allow delete: if isAuthorizedAdsDeveloper();
+    }
+
+    // 8. Public Approved Sponsored Ads (Public read ONLY where status == 'approved')
+    match /public_ads/{adId} {
+      // Public queries MUST filter status == 'approved'; unapproved/pending/rejected ads are never publicly readable.
+      allow read: if resource.data.status == 'approved' || isAuthorizedAdsDeveloper();
+
+      allow create: if isAuthorizedAdsDeveloper() &&
+                       isValidPublicAd(request.resource.data, adId);
+
+      allow update: if isAuthorizedAdsDeveloper() &&
+                       isValidPublicAd(request.resource.data, adId) &&
+                       (!('id' in resource.data) || request.resource.data.get('id', null) == resource.data.id);
+
+      allow delete: if isAuthorizedAdsDeveloper();
+    }
+
+    // 9. Platform Developers (5-Slot RBAC controlled exclusively by the Primary Developer)
+    match /platform_developers/{devId} {
+      // Primary developer may read all slots; active verified co-developers may read ONLY their own doc.
+      allow read: if isPrimaryDeveloper() || (
+                       isAuthenticated() &&
+                       request.auth.token.get('email_verified', false) == true &&
+                       resource.data.active == true &&
+                       (
+                         resource.data.get('uid', '') == request.auth.uid ||
+                         resource.data.email == request.auth.token.get('email', '')
+                       )
+                     );
+
+      allow create: if isPrimaryDeveloper() &&
+                       isValidPlatformDeveloper(request.resource.data, devId);
+
+      // Primary developer may update slots, but NEVER disable, demote, or strip permissions from dev_primary_1 / mahelm311@gmail.com.
+      allow update: if isPrimaryDeveloper() &&
+                       isValidPlatformDeveloper(request.resource.data, devId) &&
+                       (!('id' in resource.data) || request.resource.data.get('id', null) == resource.data.id) &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       isPrimaryDevProtectedOnUpdate(devId);
+
+      // Primary developer may delete co-developer slots 2..5, NEVER dev_primary_1 / mahelm311@gmail.com.
+      allow delete: if isPrimaryDeveloper() &&
+                       devId != 'dev_primary_1' &&
+                       resource.data.email != 'mahelm311@gmail.com' &&
+                       resource.data.get('isPrimary', false) != true;
+    }
+
+    // 10. Default Deny Everything Else
     match /{document=**} {
       allow read, write: if false;
     }

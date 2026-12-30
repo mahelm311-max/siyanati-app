@@ -82,12 +82,16 @@
   <!-- Receipt Preview Modal -->
   <div id="receipt-modal" class="modal-backdrop" onclick="if(event.target===this) SiyanatiApp.closeReceiptModal()"></div>
 
+  <!-- Floating Sponsored Ads Widget (Bottom-Left) -->
+  <aside id="sponsored-ad-slot" class="sponsored-ad-slot" aria-label="الإعلانات الممولة"></aside>
+
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <!-- Dedicated Print Container (Visible only during print) -->
   <div id="print-area" class="print-area"></div>
 
+  <script src="./js/security.js"></script>
   <script src="./js/db.js"></script>
   <script src="./js/firebase-config.js"></script>
   <script src="./js/firebase-sync.js"></script>

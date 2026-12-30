@@ -210,18 +210,18 @@
   const DEFAULT_SETTINGS = {
     id: 'shop_settings',
     shopCode: 'SH-1001',
-    shopName: 'مركز النور لصيانة الموبايل واللابتوب',
-    phone: '201012345678',
-    area: 'القاهرة - التحرير',
-    address: 'شارع التحرير - الدور الأرضي',
-    workingHours: 'يومياً من 11 صباحاً حتى 11 مساءً',
+    shopName: '',
+    phone: '',
+    area: '',
+    address: '',
+    workingHours: 'يومياً من 10 صباحاً حتى 10 مساءً',
     countryIso: detectCountryOffline(),
     countryLockedByUser: false,
     currency: getCountryProfile(detectCountryOffline()).currency,
     countryCode: getCountryProfile(detectCountryOffline()).dial,
-    terms: '1. يرجى الاحتفاظ بالإيصال لتسليم الجهاز.\n2. المحل غير مسؤول عن الأجهزة بعد 30 يوماً من الإبلاغ بالجاهزية.\n3. الضمان يشمل القطعة المستبدلة فقط ولا يشمل الكسر أو السوائل.',
+    terms: '1. يرجى الاحتفاظ بالإيصال وكود الاستلام لتسليم الجهاز.\n2. المحل غير مسؤول عن الأجهزة بعد 30 يوماً من الإبلاغ بالجاهزية.\n3. الضمان يشمل القطعة المستبدلة فقط ولا يشمل الكسر أو السوائل.',
     logo: '',
-    ownerPin: '1234',
+    ownerPin: '',
     plan: 'free',
     billingCycle: 'monthly', // monthly | yearly
     subscriptionStatus: 'free', // free | trial | active | expired
@@ -236,10 +236,10 @@
     proBranchLimit: 3,
     techCommissionPct: 15,
     branches: [
-      { id: 'br_main', name: 'الفرع الرئيسي', address: 'شارع التحرير - الدور الأرضي', phone: '201012345678' }
+      { id: 'br_main', name: 'الفرع الرئيسي', address: '', phone: '' }
     ],
-    technicians: ['أحمد (فني هاردوير)', 'كريم (فني سوفتوير)', 'محمود'],
-    ticketCounter: 1005
+    technicians: [],
+    ticketCounter: 1000
   };
 
   const PLANS_CATALOG = {
@@ -272,8 +272,8 @@
         'طباعة حرارية (80mm) و A4 بشعارك بدون علامة مائية',
         'تصوير الجهاز عند الاستلام + رسم نقش الشاشة + الضمان',
         'حساب صافي الربح والمصاريف والموردين (يوم/شهر/سنة)',
-        '📦 مخزن قطع الغيار الذكي (محدود حتى 30 صنف)',
-        '👨‍🔧 تقارير أداء وعمولات الفنيين (محدود حتى 3 فنيين)'
+        '📦 مخزن قطع الغيار والبيع الذكي (حتى 30 صنف)',
+        '👨‍🔧 تقارير أداء وعمولات الفنيين (حتى 3 فنيين)'
       ]
     },
     center: {
@@ -287,13 +287,201 @@
       features: [
         'عدد غير محدود من الأجهزة شهرياً (∞)',
         '🏢 عدد غير محدود من الفروع (∞) بتقارير منفصلة',
-        '📦 مخزن قطع الغيار الذكي بأصناف غير محدودة (∞)',
+        '📦 مخزن قطع الغيار والبيع الذكي بأصناف غير محدودة (∞)',
         '👨‍🔧 أداء وعمولات الفنيين لعدد غير محدود من الفنيين (∞)',
         '📊 تصدير تقارير الأرباح والأجهزة إلى Excel بضغطة',
         'نسخ احتياطي سحابي + أولوية دعم VIP'
       ]
     }
   };
+
+  // =========================================================
+  // SPONSORED ADS SYSTEM (إعلانات صيانتي الممولة)
+  // =========================================================
+  const AD_PACKAGES = [
+    {
+      id: 'starter_3d',
+      name: 'باقة البداية السريعة',
+      badge: 'إعلان ممول',
+      durationDays: 3,
+      priority: 1,
+      prices: { EG: 150, SA: 29, AE: 29, KW: 2.5, QA: 29, BH: 2.9, OM: 2.9, JO: 5, INTL: 7 },
+      features: [
+        'ظهور مستمر لمدة 3 أيام في نافذة الإعلانات أسفل يسار الشاشة',
+        'زر تواصل مباشر (واتساب / اتصال / موقع / متجر صيانتي)',
+        'عداد مشاهدات ونقرات حقيقي لقياس أداء الإعلان',
+        'مراجعة واعتماد رسمي خلال ساعة واحدة بحد أقصى'
+      ]
+    },
+    {
+      id: 'featured_7d',
+      name: 'الباقة الأسبوعية الذهبية',
+      badge: 'إعلان مميز ⭐',
+      durationDays: 7,
+      priority: 2,
+      popular: true,
+      prices: { EG: 299, SA: 59, AE: 59, KW: 4.9, QA: 59, BH: 5.9, OM: 5.9, JO: 10, INTL: 14 },
+      features: [
+        'ظهور مستمر لمدة 7 أيام كاملة مع أولوية عرض مضاعفة',
+        'دعم إضافة صورة أو بانر احترافي + شارة «إعلان مميز ⭐»',
+        'استهداف ذكي حسب الدولة والجمهور (عملاء / محلات / الجميع)',
+        'متابعة حالة الإعلان وإحصائيات النقرات بكود تتبع خاص'
+      ]
+    },
+    {
+      id: 'vip_30d',
+      name: 'الباقة الشهرية VIP',
+      badge: 'راعي رسمي 👑',
+      durationDays: 30,
+      priority: 3,
+      prices: { EG: 899, SA: 169, AE: 169, KW: 14.5, QA: 169, BH: 16.9, OM: 16.9, JO: 29, INTL: 39 },
+      features: [
+        'ظهور طوال 30 يوماً كاملة بأعلى أولوية تدوير في التطبيق',
+        'إطار ذهبي فاخر وشارة «راعي رسمي 👑» تجذب انتباه المستخدمين',
+        'استهداف مخصص + صورة عالية الوضوح + زر إجراء مباشر',
+        'توفير 40% مقارنة بالاشتراك الأسبوعي + أولوية في المراجعة'
+      ]
+    }
+  ];
+
+  const AD_CTA_TYPES = [
+    { id: 'whatsapp', label: 'محادثة واتساب مباشرة', placeholder: 'مثال: 201096808278 أو 966551234567', btnText: 'تواصل واتساب 💬' },
+    { id: 'phone', label: 'اتصال هاتفي مباشر', placeholder: 'مثال: +201096808278', btnText: 'اتصل الآن 📞' },
+    { id: 'url', label: 'زيارة موقع أو متجر إلكتروني', placeholder: 'https://example.com', btnText: 'زيارة الرابط 🌐' },
+    { id: 'shop', label: 'فتح متجرك داخل صيانتي (كود المحل)', placeholder: 'مثال: SH-1001', btnText: 'تصفح المتجر 🏪' }
+  ];
+
+  const AD_AUDIENCES = [
+    { id: 'all', label: 'الجميع (عملاء + أصحاب محلات + فنيين)' },
+    { id: 'customers', label: 'العملاء العاديون فقط (باحثون عن الصيانة والشراء)' },
+    { id: 'shops', label: 'أصحاب المحلات والفنيون فقط (موردين وجملة)' }
+  ];
+
+  const ADS_KEY = 'siyanati_sponsored_ads_v1';
+  const AD_COUNTER_KEY = 'siyanati_ad_counter_v1';
+
+  function getAdPackage(pkgId) {
+    return AD_PACKAGES.find((p) => p.id === pkgId) || AD_PACKAGES[1];
+  }
+
+  function getAdPackagePrice(pkgId, countryCode) {
+    const pkg = getAdPackage(pkgId);
+    const prof = getCountryProfile(countryCode);
+    const price = (pkg.prices && pkg.prices[prof.code]) || pkg.prices.EG;
+    return { price, currency: prof.currency, durationDays: pkg.durationDays, pkg };
+  }
+
+  function getAds() {
+    try {
+      const raw = localStorage.getItem(ADS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  function saveAdsList(list) {
+    try { localStorage.setItem(ADS_KEY, JSON.stringify(list)); } catch (e) {}
+  }
+
+  function nextAdCode() {
+    let counter = 1000;
+    try {
+      counter = Number(localStorage.getItem(AD_COUNTER_KEY)) || 1000;
+    } catch (e) {}
+    getAds().forEach((a) => {
+      const m = String(a.adCode || '').match(/(\d+)$/);
+      if (m) counter = Math.max(counter, Number(m[1]));
+    });
+    const next = counter + 1;
+    try { localStorage.setItem(AD_COUNTER_KEY, String(next)); } catch (e) {}
+    return 'AD-' + next;
+  }
+
+  function saveAd(ad) {
+    const list = getAds();
+    const nowIso = new Date().toISOString();
+    const rec = Object.assign({
+      id: 'ad_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      adCode: ad.adCode || nextAdCode(),
+      status: 'pending', // pending | approved | rejected | paused | expired
+      impressions: 0,
+      clicks: 0,
+      targetCountry: 'ALL',
+      targetAudience: 'all',
+      ctaType: 'whatsapp',
+      ctaValue: '',
+      ctaLabel: '',
+      image: '',
+      reviewNote: '',
+      reviewedBy: '',
+      reviewedAt: null,
+      startsAt: null,
+      expiresAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    }, ad, { updatedAt: nowIso });
+    const idx = list.findIndex((x) => x.id === rec.id);
+    if (idx >= 0) list[idx] = rec;
+    else list.unshift(rec);
+    saveAdsList(list);
+    return rec;
+  }
+
+  function deleteAd(id) {
+    saveAdsList(getAds().filter((x) => x.id !== id));
+  }
+
+  function recordAdMetric(id, field) {
+    if (field !== 'impressions' && field !== 'clicks') return;
+    const list = getAds();
+    const ad = list.find((x) => x.id === id);
+    if (!ad) return;
+    ad[field] = (Number(ad[field]) || 0) + 1;
+    saveAdsList(list);
+  }
+
+  function getActiveAdsForDisplay(countryIso, audience) {
+    const now = Date.now();
+    const country = String(countryIso || '').toUpperCase();
+    const aud = String(audience || 'all');
+    return getAds()
+      .filter((a) => {
+        if (a.status !== 'approved') return false;
+        if (a.expiresAt && new Date(a.expiresAt).getTime() <= now) return false;
+        if (a.targetCountry && a.targetCountry !== 'ALL' && country && a.targetCountry !== country) return false;
+        if (a.targetAudience && a.targetAudience !== 'all' && aud !== 'all' && a.targetAudience !== aud) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const pa = getAdPackage(a.packageId).priority || 1;
+        const pb = getAdPackage(b.packageId).priority || 1;
+        if (pb !== pa) return pb - pa;
+        return new Date(b.reviewedAt || b.createdAt) - new Date(a.reviewedAt || a.createdAt);
+      });
+  }
+
+  function mergeCloudAds(cloudList) {
+    if (!Array.isArray(cloudList) || !cloudList.length) return getAds();
+    const list = getAds();
+    cloudList.forEach((cad) => {
+      if (!cad || !cad.id) return;
+      const idx = list.findIndex((x) => x.id === cad.id || (cad.adCode && x.adCode === cad.adCode));
+      if (idx >= 0) {
+        const localUpdated = new Date(list[idx].updatedAt || 0).getTime();
+        const cloudUpdated = new Date(cad.updatedAt || 0).getTime();
+        if (cloudUpdated >= localUpdated) {
+          list[idx] = Object.assign({}, list[idx], cad);
+        }
+      } else {
+        list.push(cad);
+      }
+    });
+    saveAdsList(list);
+    return list;
+  }
 
   const INVENTORY_KEY = 'siyanati_inventory_v1';
   const INV_TX_KEY = 'siyanati_inv_tx_v1';
@@ -329,141 +517,7 @@
         if (Array.isArray(parsed)) return parsed.map(normalizeInventoryItem);
       }
     } catch (e) {}
-    const nowIso = new Date().toISOString();
-    const seed = [
-      // البضاعة المعروضة للبيع (تظهر للعملاء في متجر المحل)
-      {
-        id: 'inv_sale_1',
-        name: 'شاحن Anker 30W سريع (Type-C PD أصلي)',
-        category: 'إكسسوارات وشواحن',
-        condition: 'جديد',
-        sku: 'ACC-ANK30',
-        qty: 12,
-        minQty: 3,
-        buyPrice: 480,
-        sellPrice: 750,
-        forSale: true,
-        warranty: 'ضمان 6 شهور',
-        description: 'شاحن سريع أصلي متوافق مع آيفون وسامسونج مع حماية من السخونة.',
-        photo: '',
-        updatedAt: nowIso
-      },
-      {
-        id: 'inv_sale_2',
-        name: 'سماعة AirPods Pro (الجيل الثاني - ماستر)',
-        category: 'سماعات وساعات',
-        condition: 'جديد',
-        sku: 'AUD-APP2',
-        qty: 6,
-        minQty: 2,
-        buyPrice: 950,
-        sellPrice: 1450,
-        forSale: true,
-        warranty: 'ضمان 3 شهور',
-        description: 'عزل ضوضاء ممتاز + شحن لاسلكي + صوت نقي جداً.',
-        photo: '',
-        updatedAt: nowIso
-      },
-      {
-        id: 'inv_sale_3',
-        name: 'موبايل iPhone 13 (128GB - بطارية 91%)',
-        category: 'موبايلات وأجهزة',
-        condition: 'مستعمل بحالة ممتازة',
-        sku: 'PHN-IP13',
-        qty: 2,
-        minQty: 1,
-        buyPrice: 18500,
-        sellPrice: 21500,
-        forSale: true,
-        warranty: 'ضمان محل 30 يوم',
-        description: 'جهاز كسر زيرو لم يُفتح من قبل، مع العلبة وكابل الشحن.',
-        photo: '',
-        updatedAt: nowIso
-      },
-      {
-        id: 'inv_sale_4',
-        name: 'اسكرينة حماية زجاج 9D + جراب سيليكون أصلي',
-        category: 'إكسسوارات وشواحن',
-        condition: 'جديد',
-        sku: 'ACC-SCR9D',
-        qty: 18,
-        minQty: 5,
-        buyPrice: 90,
-        sellPrice: 220,
-        forSale: true,
-        warranty: 'تركيب فوري بالمحل',
-        description: 'متوفر لأغلب موديلات آيفون وسامسونج وشاومي.',
-        photo: '',
-        updatedAt: nowIso
-      },
-      // البضاعة غير المعروضة للبيع (مخزن قطع الغيار الداخلي للصيانة — مخفية عن العميل)
-      {
-        id: 'inv_1',
-        name: 'شاشة iPhone 13 Pro (OLED أصلية)',
-        category: 'شاشات وبطاريات',
-        condition: 'أصلي',
-        sku: 'SCR-IP13P',
-        qty: 4,
-        minQty: 2,
-        buyPrice: 3400,
-        sellPrice: 4800,
-        forSale: false,
-        warranty: '30 يوم صيانة',
-        description: 'قطعة غيار داخلية للصيانة فقط',
-        photo: '',
-        updatedAt: nowIso
-      },
-      {
-        id: 'inv_2',
-        name: 'بطارية Xiaomi Redmi Note 12',
-        category: 'شاشات وبطاريات',
-        condition: 'أصلي',
-        sku: 'BAT-RN12',
-        qty: 1,
-        minQty: 3,
-        buyPrice: 420,
-        sellPrice: 850,
-        forSale: false,
-        warranty: '30 يوم صيانة',
-        description: 'قطعة غيار داخلية',
-        photo: '',
-        updatedAt: nowIso
-      },
-      {
-        id: 'inv_3',
-        name: 'سوكيت شحن Samsung A54 أصلي',
-        category: 'قطع غيار صيانة',
-        condition: 'أصلي',
-        sku: 'CHG-A54',
-        qty: 9,
-        minQty: 3,
-        buyPrice: 140,
-        sellPrice: 450,
-        forSale: false,
-        warranty: '',
-        description: 'قطعة غيار داخلية للصيانة',
-        photo: '',
-        updatedAt: nowIso
-      },
-      {
-        id: 'inv_4',
-        name: 'هارد SSD 512GB NVMe للابتوب',
-        category: 'قطع غيار صيانة',
-        condition: 'جديد',
-        sku: 'SSD-512',
-        qty: 2,
-        minQty: 2,
-        buyPrice: 1350,
-        sellPrice: 2100,
-        forSale: false,
-        warranty: 'ضمان سنة',
-        description: 'للتركيب الداخلي وتطوير أجهزة اللابتوب',
-        photo: '',
-        updatedAt: nowIso
-      }
-    ];
-    saveInventoryList(seed);
-    return seed;
+    return [];
   }
 
   function saveInventoryList(list) {
@@ -571,34 +625,12 @@
   function getSuppliers() {
     try {
       const raw = localStorage.getItem(SUPPLIERS_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch (e) {}
-    const now = Date.now();
-    const day = 86400000;
-    const seed = [
-      {
-        id: 'sup_1',
-        name: 'شركة العطار لجملة قطع الغيار',
-        phone: '01066554433',
-        specialty: 'شاشات وبطاريات آيفون وسامسونج',
-        transactions: [
-          { id: 'st_1', type: 'purchase', amount: 6800, note: '2 شاشة iPhone 13 Pro أصلية', date: new Date(now - day * 3).toISOString().slice(0, 10) },
-          { id: 'st_2', type: 'payment', amount: 4000, note: 'دفعة نقدي تحت الحساب', date: new Date(now - day * 1).toISOString().slice(0, 10) }
-        ]
-      },
-      {
-        id: 'sup_2',
-        name: 'مؤسسة التوحيد لإكسسوارات اللابتوب',
-        phone: '01199882211',
-        specialty: 'هاردات SSD وشواحن وبطاريات لابتوب',
-        transactions: [
-          { id: 'st_3', type: 'purchase', amount: 2700, note: '2 هارد SSD 512GB NVMe', date: new Date(now - day * 2).toISOString().slice(0, 10) },
-          { id: 'st_4', type: 'payment', amount: 2700, note: 'سداد كامل الفاتورة', date: new Date(now - day * 2).toISOString().slice(0, 10) }
-        ]
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
       }
-    ];
-    saveSuppliersList(seed);
-    return seed;
+    } catch (e) {}
+    return [];
   }
 
   function saveSuppliersList(list) {
@@ -647,137 +679,369 @@
     saveSuppliersList([]);
   }
 
+  // =========================================================
+  // 5-DEVELOPER ACCOUNTS & SMART SECURITY STORE
+  // =========================================================
   const ADMIN_STORAGE_KEY = 'siyanati_super_admin_v1';
+  const DEV_LOCK_KEY = 'siyanati_dev_lockout_v1';
+  const MAX_DEVELOPERS = 5;
+  const PRIMARY_DEV_ID = 'dev_primary_1';
+  const PRIMARY_DEV_EMAIL = 'mahelm311@gmail.com';
+  const PRIMARY_DEV_HASH = 'dab690494643a54fd7f010114d980e377b5a342770e8007d00e0659ee8603594';
+  const LOCKOUT_MAX_ATTEMPTS = 5;
+  const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
+
+  function createPrimaryDeveloper(existing) {
+    return {
+      id: PRIMARY_DEV_ID,
+      slot: 1,
+      name: (existing && existing.name) || 'د. محمود رأفت',
+      title: 'المطور الرئيسي ومالك المنصة',
+      email: PRIMARY_DEV_EMAIL,
+      passwordHash: (existing && existing.passwordHash) || PRIMARY_DEV_HASH,
+      isPrimary: true,
+      active: true,
+      totpSecret: (existing && existing.totpSecret) || '',
+      permissions: { shops: true, customers: true, permissions: true, ads: true },
+      createdAt: (existing && existing.createdAt) || '2026-01-01T00:00:00.000Z',
+      lastLoginAt: (existing && existing.lastLoginAt) || null
+    };
+  }
+
+  function normalizeAdminStore(raw) {
+    const src = (raw && typeof raw === 'object') ? raw : {};
+    const rawDevs = Array.isArray(src.developers) ? src.developers : [];
+    const existingPrimary = rawDevs.find((d) => d && (d.isPrimary || d.id === PRIMARY_DEV_ID || String(d.email || '').toLowerCase() === PRIMARY_DEV_EMAIL));
+    const primary = createPrimaryDeveloper(existingPrimary);
+
+    const others = [];
+    rawDevs.forEach((d) => {
+      if (!d || d.isPrimary || d.id === PRIMARY_DEV_ID) return;
+      const email = String(d.email || '').trim().toLowerCase();
+      if (!email || email === PRIMARY_DEV_EMAIL) return;
+      if (others.some((o) => o.email === email)) return;
+      if (others.length >= MAX_DEVELOPERS - 1) return;
+      others.push({
+        id: d.id || ('dev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5)),
+        slot: others.length + 2,
+        name: String(d.name || 'مطور مشارك').trim(),
+        title: String(d.title || 'مطور مراقبة وإدارة').trim(),
+        email,
+        passwordHash: String(d.passwordHash || ''),
+        isPrimary: false,
+        active: d.active !== false,
+        totpSecret: String(d.totpSecret || ''),
+        permissions: {
+          shops: !d.permissions || d.permissions.shops !== false,
+          customers: !d.permissions || d.permissions.customers !== false,
+          ads: !d.permissions || d.permissions.ads !== false,
+          permissions: false // ONLY primary developer controls developer slots
+        },
+        createdAt: d.createdAt || new Date().toISOString(),
+        lastLoginAt: d.lastLoginAt || null
+      });
+    });
+
+    const cleanShops = (Array.isArray(src.shops) ? src.shops : [])
+      .filter((s) => s && !String(s.id || '').startsWith('shop_demo_'));
+
+    const normalized = {
+      schemaVersion: 9,
+      shopCodeCounter: Math.max(1000, Number(src.shopCodeCounter) || 1000),
+      developers: [primary, ...others],
+      auditLog: Array.isArray(src.auditLog) ? src.auditLog.slice(0, 120) : [],
+      shops: cleanShops
+    };
+    return normalized;
+  }
 
   function getAdminStore() {
     try {
       const raw = localStorage.getItem(ADMIN_STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch (e) {}
-    const now = Date.now();
-    const day = 86400000;
-    const initial = {
-      adminName: 'م. محمود',
-      adminEmail: 'mahmoud@siyanati.app',
-      adminPassword: 'Mahmoud@2026',
-      shopCodeCounter: 1006,
-      shops: [
-        {
-          id: 'shop_demo_1',
-          shopCode: 'SH-1002',
-          shopName: 'موبايل تك للمحمول واللابتوب',
-          ownerName: 'أحمد سامي',
-          phone: '01022446688',
-          city: 'القاهرة - مدينة نصر',
-          specialty: 'آيفون وماك بوك وهاردوير متقدم',
-          currency: 'ج.م',
-          plan: 'center',
-          billingCycle: 'yearly',
-          status: 'active',
-          ticketsCount: 184,
-          ratingAvg: 4.9,
-          ratingCount: 38,
-          reviews: [
-            { customer: 'طارق علي', stars: 5, pct: 100, note: 'تسليم في نفس الساعة وشاشة أصلية ممتازة', at: new Date(now - day * 2).toISOString() },
-            { customer: 'ندى سمير', stars: 5, pct: 100, note: 'احترافية عالية جداً وشفافية في السعر', at: new Date(now - day * 6).toISOString() }
-          ],
-          joinedAt: new Date(now - day * 42).toISOString(),
-          expiresAt: new Date(now + day * 323).toISOString()
-        },
-        {
-          id: 'shop_demo_2',
-          shopCode: 'SH-1003',
-          shopName: 'سنترال الفارس لصيانة الآيفون',
-          ownerName: 'وليد طارق',
-          phone: '01155778899',
-          city: 'الجيزة - المهندسين',
-          specialty: 'صيانة آيفون وآيباد وتغيير باغات',
-          currency: 'ج.م',
-          plan: 'shop',
-          billingCycle: 'monthly',
-          status: 'active',
-          ticketsCount: 92,
-          ratingAvg: 4.6,
-          ratingCount: 24,
-          reviews: [
-            { customer: 'كريم أشرف', stars: 5, pct: 100, note: 'تغيير باغة ممتاز بدون أي أثر', at: new Date(now - day * 4).toISOString() },
-            { customer: 'سلمى هاني', stars: 4, pct: 80, note: 'شغل نظيف بس اتأخروا نص ساعة عن الميعاد', at: new Date(now - day * 8).toISOString() }
-          ],
-          joinedAt: new Date(now - day * 19).toISOString(),
-          expiresAt: new Date(now + day * 11).toISOString()
-        },
-        {
-          id: 'shop_demo_3',
-          shopCode: 'SH-1004',
-          shopName: 'البركة لصيانة الموبايل',
-          ownerName: 'إسلام مجدي',
-          phone: '01233445566',
-          city: 'الإسكندرية - سموحة',
-          specialty: 'سامسونج وشاومي وسوفتوير',
-          currency: 'ج.م',
-          plan: 'shop',
-          billingCycle: 'yearly',
-          status: 'trial',
-          ticketsCount: 14,
-          ratingAvg: 4.4,
-          ratingCount: 11,
-          reviews: [
-            { customer: 'أدهم فتحي', stars: 4, pct: 80, note: 'أسعار مناسبة وتعامل محترم', at: new Date(now - day * 3).toISOString() }
-          ],
-          joinedAt: new Date(now - day * 1).toISOString(),
-          expiresAt: new Date(now + day * 2).toISOString()
-        },
-        {
-          id: 'shop_demo_4',
-          shopCode: 'SH-1005',
-          shopName: 'توب فيكس - الرياض',
-          ownerName: 'فهد العتيبي',
-          phone: '0551234987',
-          city: 'الرياض - العليا',
-          specialty: 'صيانة فورية آيفون ولابتوب',
-          currency: 'ر.س',
-          plan: 'center',
-          billingCycle: 'yearly',
-          status: 'active',
-          ticketsCount: 245,
-          ratingAvg: 4.8,
-          ratingCount: 52,
-          reviews: [
-            { customer: 'سعود الدوسري', stars: 5, pct: 100, note: 'أفضل مركز صيانة في العليا وضمان حقيقي', at: new Date(now - day * 1).toISOString() }
-          ],
-          joinedAt: new Date(now - day * 60).toISOString(),
-          expiresAt: new Date(now + day * 305).toISOString()
-        },
-        {
-          id: 'shop_demo_5',
-          shopCode: 'SH-1006',
-          shopName: 'ورشة الشروق للصيانة السريعة',
-          ownerName: 'مصطفى حسن',
-          phone: '01544332211',
-          city: 'المنصورة - شارع الجمهورية',
-          specialty: 'بطاريات وسوكيت شحن وصيانة سريعة',
-          currency: 'ج.م',
-          plan: 'free',
-          billingCycle: 'monthly',
-          status: 'free',
-          ticketsCount: 21,
-          ratingAvg: 4.2,
-          ratingCount: 9,
-          reviews: [
-            { customer: 'رامي نبيل', stars: 4, pct: 80, note: 'سريع في تغيير البطارية', at: new Date(now - day * 5).toISOString() }
-          ],
-          joinedAt: new Date(now - day * 9).toISOString(),
-          expiresAt: null
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const norm = normalizeAdminStore(parsed);
+        if (!parsed || parsed.schemaVersion !== 9 || parsed.adminPassword) {
+          saveAdminStore(norm);
         }
-      ]
-    };
+        return norm;
+      }
+    } catch (e) {}
+    const initial = normalizeAdminStore({});
     saveAdminStore(initial);
     return initial;
   }
 
+  function saveAdminStore(store) {
+    try {
+      localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(store));
+    } catch (e) {}
+  }
+
+  function isPrimaryDeveloper(devOrEmail) {
+    if (!devOrEmail) return false;
+    if (typeof devOrEmail === 'object') {
+      return Boolean(devOrEmail.isPrimary) && String(devOrEmail.email || '').toLowerCase() === PRIMARY_DEV_EMAIL;
+    }
+    return String(devOrEmail).trim().toLowerCase() === PRIMARY_DEV_EMAIL;
+  }
+
+  function findDeveloperByEmail(email) {
+    const clean = String(email || '').trim().toLowerCase();
+    if (!clean) return null;
+    const store = getAdminStore();
+    return (store.developers || []).find((d) => String(d.email || '').toLowerCase() === clean) || null;
+  }
+
+  function findDeveloperById(id) {
+    if (!id) return null;
+    const store = getAdminStore();
+    return (store.developers || []).find((d) => d.id === id) || null;
+  }
+
+  function getDevLockout() {
+    try {
+      const raw = localStorage.getItem(DEV_LOCK_KEY);
+      if (raw) {
+        const data = JSON.parse(raw);
+        const now = Date.now();
+        if (data.lockedUntil && data.lockedUntil > now) {
+          return {
+            locked: true,
+            remainingMs: data.lockedUntil - now,
+            attempts: Number(data.attempts) || LOCKOUT_MAX_ATTEMPTS
+          };
+        }
+        if (data.lockedUntil && data.lockedUntil <= now) {
+          localStorage.removeItem(DEV_LOCK_KEY);
+          return { locked: false, remainingMs: 0, attempts: 0 };
+        }
+        return { locked: false, remainingMs: 0, attempts: Number(data.attempts) || 0 };
+      }
+    } catch (e) {}
+    return { locked: false, remainingMs: 0, attempts: 0 };
+  }
+
+  function recordDevLoginFailure(email) {
+    const cur = getDevLockout();
+    const attempts = (cur.attempts || 0) + 1;
+    const lockedUntil = attempts >= LOCKOUT_MAX_ATTEMPTS ? (Date.now() + LOCKOUT_DURATION_MS) : 0;
+    try {
+      localStorage.setItem(DEV_LOCK_KEY, JSON.stringify({ attempts, lockedUntil }));
+    } catch (e) {}
+    addDevAuditLog({
+      type: lockedUntil ? 'lockout' : 'login_failed',
+      actorEmail: String(email || 'غير معروف').trim().toLowerCase(),
+      summary: lockedUntil
+        ? `تم قفل بوابة المطورين لمدة 15 دقيقة بعد ${attempts} محاولات فاشلة`
+        : `محاولة دخول فاشلة (${attempts}/${LOCKOUT_MAX_ATTEMPTS})`
+    });
+    return { attempts, locked: Boolean(lockedUntil), remainingMs: lockedUntil ? LOCKOUT_DURATION_MS : 0 };
+  }
+
+  function clearDevLoginFailures() {
+    try { localStorage.removeItem(DEV_LOCK_KEY); } catch (e) {}
+  }
+
+  function addDevAuditLog(entry) {
+    const store = getAdminStore();
+    store.auditLog = store.auditLog || [];
+    store.auditLog.unshift(Object.assign({
+      id: 'log_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+      type: 'info',
+      actorEmail: '',
+      actorName: '',
+      summary: '',
+      at: new Date().toISOString()
+    }, entry));
+    if (store.auditLog.length > 120) store.auditLog = store.auditLog.slice(0, 120);
+    saveAdminStore(store);
+  }
+
+  function verifyDeveloperCredentials(email, password) {
+    const lock = getDevLockout();
+    if (lock.locked) return { ok: false, reason: 'locked', lockout: lock };
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const dev = findDeveloperByEmail(cleanEmail);
+    const sec = global.SiyanatiSecurity;
+    if (!dev || !sec) {
+      return { ok: false, reason: 'invalid', lockout: recordDevLoginFailure(cleanEmail) };
+    }
+    if (!dev.active) {
+      addDevAuditLog({ type: 'blocked', actorEmail: cleanEmail, actorName: dev.name, summary: 'محاولة دخول لحساب مطور موقوف' });
+      return { ok: false, reason: 'suspended' };
+    }
+    const candidateHash = sec.hashDevPassword(password);
+    if (candidateHash !== dev.passwordHash) {
+      return { ok: false, reason: 'invalid', lockout: recordDevLoginFailure(cleanEmail) };
+    }
+    return { ok: true, developer: dev };
+  }
+
+  function markDeveloperLoggedIn(devId) {
+    const store = getAdminStore();
+    const dev = (store.developers || []).find((d) => d.id === devId);
+    if (!dev) return;
+    dev.lastLoginAt = new Date().toISOString();
+    saveAdminStore(store);
+    clearDevLoginFailures();
+    addDevAuditLog({
+      type: 'login_success',
+      actorEmail: dev.email,
+      actorName: dev.name,
+      summary: `تسجيل دخول ناجح إلى لوحة المطورين (${dev.isPrimary ? 'المطور الرئيسي' : 'مطور مشارك'})`
+    });
+  }
+
+  function saveDeveloperSlot(actorEmail, payload) {
+    if (!isPrimaryDeveloper(actorEmail)) {
+      throw new Error('هذه الصلاحية محصورة فقط في المطور الرئيسي (د. محمود رأفت)');
+    }
+    const store = getAdminStore();
+    const sec = global.SiyanatiSecurity;
+    const targetId = payload.id || '';
+    const existing = targetId ? store.developers.find((d) => d.id === targetId) : null;
+
+    if (existing && existing.isPrimary) {
+      // Only allow primary developer to update own display name or password/2FA (never email or role!)
+      if (payload.name && payload.name.trim()) existing.name = payload.name.trim();
+      if (payload.newPassword && payload.newPassword.length >= 6) {
+        existing.passwordHash = sec.hashDevPassword(payload.newPassword);
+      }
+      saveAdminStore(store);
+      addDevAuditLog({
+        type: 'dev_updated',
+        actorEmail: PRIMARY_DEV_EMAIL,
+        actorName: existing.name,
+        summary: 'تحديث بيانات أمان حساب المطور الرئيسي'
+      });
+      return existing;
+    }
+
+    const email = String(payload.email || '').trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error('يرجى إدخال بريد إلكتروني صحيح للمطور');
+    }
+    if (email === PRIMARY_DEV_EMAIL) {
+      throw new Error('لا يمكن استخدام بريد المطور الرئيسي في خانة أخرى');
+    }
+    const dup = store.developers.find((d) => d.email.toLowerCase() === email && d.id !== targetId);
+    if (dup) {
+      throw new Error('هذا البريد الإلكتروني مسجل بالفعل لمطور آخر');
+    }
+
+    if (existing) {
+      existing.name = String(payload.name || existing.name).trim();
+      existing.title = String(payload.title || existing.title || 'مطور مراقبة وإدارة').trim();
+      existing.email = email;
+      existing.active = payload.active !== false;
+      existing.permissions = {
+        shops: Boolean(payload.permissions && payload.permissions.shops),
+        customers: Boolean(payload.permissions && payload.permissions.customers),
+        ads: Boolean(payload.permissions && payload.permissions.ads),
+        permissions: false
+      };
+      if (payload.newPassword) {
+        if (payload.newPassword.length < 6) throw new Error('كلمة المرور يجب ألا تقل عن 6 أحرف');
+        existing.passwordHash = sec.hashDevPassword(payload.newPassword);
+      }
+      saveAdminStore(store);
+      addDevAuditLog({
+        type: 'dev_updated',
+        actorEmail: PRIMARY_DEV_EMAIL,
+        actorName: 'د. محمود رأفت',
+        summary: `تعديل حساب المطور: ${existing.name} (${existing.email})`
+      });
+      return existing;
+    }
+
+    if (store.developers.length >= MAX_DEVELOPERS) {
+      throw new Error(`تم الوصول للحد الأقصى (${MAX_DEVELOPERS} مطورين)`);
+    }
+    if (!payload.newPassword || payload.newPassword.length < 6) {
+      throw new Error('يرجى تعيين كلمة مرور قوية (6 أحرف على الأقل) للمطور الجديد');
+    }
+    const usedSlots = new Set(store.developers.map((d) => d.slot));
+    let nextSlot = 2;
+    while (usedSlots.has(nextSlot) && nextSlot <= MAX_DEVELOPERS) nextSlot++;
+    const rec = {
+      id: 'dev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+      slot: nextSlot,
+      name: String(payload.name || 'مطور مشارك').trim(),
+      title: String(payload.title || 'مطور مراقبة وإدارة').trim(),
+      email,
+      passwordHash: sec.hashDevPassword(payload.newPassword),
+      isPrimary: false,
+      active: payload.active !== false,
+      totpSecret: '',
+      permissions: {
+        shops: !payload.permissions || Boolean(payload.permissions.shops),
+        customers: !payload.permissions || Boolean(payload.permissions.customers),
+        ads: !payload.permissions || Boolean(payload.permissions.ads),
+        permissions: false
+      },
+      createdAt: new Date().toISOString(),
+      lastLoginAt: null
+    };
+    store.developers.push(rec);
+    saveAdminStore(store);
+    addDevAuditLog({
+      type: 'dev_added',
+      actorEmail: PRIMARY_DEV_EMAIL,
+      actorName: 'د. محمود رأفت',
+      summary: `إضافة مطور جديد في الخانة ${rec.slot}: ${rec.name} (${rec.email})`
+    });
+    return rec;
+  }
+
+  function deleteDeveloperSlot(actorEmail, devId) {
+    if (!isPrimaryDeveloper(actorEmail)) {
+      throw new Error('هذه الصلاحية محصورة فقط في المطور الرئيسي (د. محمود رأفت)');
+    }
+    const store = getAdminStore();
+    const target = store.developers.find((d) => d.id === devId);
+    if (!target) return false;
+    if (target.isPrimary || target.id === PRIMARY_DEV_ID || target.email.toLowerCase() === PRIMARY_DEV_EMAIL) {
+      throw new Error('لا يمكن حذف حساب المطور الرئيسي إطلاقاً');
+    }
+    store.developers = store.developers.filter((d) => d.id !== devId);
+    saveAdminStore(store);
+    addDevAuditLog({
+      type: 'dev_deleted',
+      actorEmail: PRIMARY_DEV_EMAIL,
+      actorName: 'د. محمود رأفت',
+      summary: `حذف حساب المطور: ${target.name} (${target.email})`
+    });
+    return true;
+  }
+
+  function updateDeveloperTotp(actorEmail, targetDevId, totpSecret) {
+    const store = getAdminStore();
+    const actor = findDeveloperByEmail(actorEmail);
+    const target = store.developers.find((d) => d.id === targetDevId);
+    if (!actor || !target) throw new Error('حساب المطور غير موجود');
+    if (target.isPrimary && !isPrimaryDeveloper(actorEmail)) {
+      throw new Error('لا يمكن لأي مطور التعديل على حساب د. محمود رأفت');
+    }
+    if (!isPrimaryDeveloper(actorEmail) && actor.id !== target.id) {
+      throw new Error('لا يمكنك تعديل أمان حساب مطور آخر');
+    }
+    target.totpSecret = String(totpSecret || '').trim().toUpperCase();
+    saveAdminStore(store);
+    addDevAuditLog({
+      type: 'totp_changed',
+      actorEmail: actor.email,
+      actorName: actor.name,
+      summary: target.totpSecret
+        ? `تفعيل التحقق الثنائي (Google Authenticator) لحساب ${target.email}`
+        : `إيقاف التحقق الثنائي لحساب ${target.email}`
+    });
+    return target;
+  }
+
   function nextSequentialShopCode() {
     const store = getAdminStore();
-    let maxNum = Number(store.shopCodeCounter) || 1006;
+    let maxNum = Number(store.shopCodeCounter) || 1000;
     (store.shops || []).forEach((s) => {
       const m = String(s.shopCode || '').match(/(\d+)$/);
       if (m) maxNum = Math.max(maxNum, Number(m[1]));
@@ -805,35 +1069,6 @@
     return shop;
   }
 
-  function saveAdminStore(store) {
-    try {
-      localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(store));
-    } catch (e) {}
-  }
-
-  const DEMO_SHOP_STOREFRONTS = {
-    'SH-1002': [
-      { id: 'd_1002_1', name: 'شاحن Apple 20W USB-C أصلي بالضمان', category: 'إكسسوارات وشواحن', condition: 'أصلي', sellPrice: 1250, qty: 14, warranty: 'ضمان سنة', description: 'شاحن أبل الأصلي سريع وآمن لبطارية الآيفون.', photo: '' },
-      { id: 'd_1002_2', name: 'موبايل iPhone 14 Pro 256GB (بنفسجي)', category: 'موبايلات وأجهزة', condition: 'مستعمل بحالة ممتازة', sellPrice: 36500, qty: 2, warranty: 'ضمان محل 30 يوم', description: 'بطارية 93% — حالة كسر زيرو بدون أي صيانة سابقة.', photo: '' },
-      { id: 'd_1002_3', name: 'باور بانك Anker 20000mAh شحن سريع', category: 'إكسسوارات وشواحن', condition: 'جديد', sellPrice: 1850, qty: 8, warranty: 'ضمان 6 شهور', description: 'يدعم الشحن السريع PD لمنفذين في نفس الوقت.', photo: '' },
-      { id: 'd_1002_4', name: 'لابتوب MacBook Air M1 (256GB / 8GB)', category: 'موبايلات وأجهزة', condition: 'مستعمل بحالة ممتازة', sellPrice: 29900, qty: 1, warranty: 'ضمان 60 يوم', description: 'دورات شحن قليلة مع الشاحن الأصلي.', photo: '' }
-    ],
-    'SH-1003': [
-      { id: 'd_1003_1', name: 'جراب MagSafe شفاف ضد الاصفرار (آيفون 13/14/15)', category: 'إكسسوارات وشواحن', condition: 'جديد', sellPrice: 350, qty: 22, warranty: 'استبدال فوري', description: 'مغناطيس قوي وحماية كاملة للعدسات.', photo: '' },
-      { id: 'd_1003_2', name: 'كابل Lightning to Type-C أصلي مضفر', category: 'إكسسوارات وشواحن', condition: 'أصلي', sellPrice: 480, qty: 15, warranty: 'ضمان 3 شهور', description: 'يدعم الشحن السريع ونقل البيانات.', photo: '' },
-      { id: 'd_1003_3', name: 'ساعة Apple Watch SE 44mm', category: 'سماعات وساعات', condition: 'مستعمل بحالة ممتازة', sellPrice: 9200, qty: 2, warranty: 'ضمان 30 يوم', description: 'بالشاحن الأصلي و 2 استيك إضافي.', photo: '' }
-    ],
-    'SH-1004': [
-      { id: 'd_1004_1', name: 'شاحن Samsung 45W Super Fast الأصلي', category: 'إكسسوارات وشواحن', condition: 'أصلي', sellPrice: 980, qty: 9, warranty: 'ضمان 6 شهور', description: 'متوافق مع سلسلة S و A من سامسونج.', photo: '' },
-      { id: 'd_1004_2', name: 'سماعة Redmi Buds 5 Pro أصلية', category: 'سماعات وساعات', condition: 'جديد', sellPrice: 1950, qty: 5, warranty: 'ضمان 6 شهور', description: 'عزل ضوضاء نشط ANC وبطارية تدوم 38 ساعة.', photo: '' }
-    ],
-    'SH-1005': [
-      { id: 'd_1005_1', name: 'شاحن Anker 65W GaN ثلاثي المنافذ', category: 'إكسسوارات وشواحن', condition: 'جديد', sellPrice: 149, qty: 11, warranty: 'ضمان سنتين', description: 'يشحن اللابتوب والموبايل معاً بكفاءة عالية.', photo: '' },
-      { id: 'd_1005_2', name: 'آيفون 15 برو ماكس 256GB تيتانيوم طبيعي', category: 'موبايلات وأجهزة', condition: 'مستعمل بحالة ممتازة', sellPrice: 3850, qty: 2, warranty: 'ضمان 30 يوم', description: 'نظيف جداً بطارية 96% شامل الكرتون.', photo: '' },
-      { id: 'd_1005_3', name: 'سماعة AirPods 3 أصلية', category: 'سماعات وساعات', condition: 'جديد', sellPrice: 540, qty: 6, warranty: 'ضمان سنة', description: 'أصلية بضمان حاسبات العرب.', photo: '' }
-    ]
-  };
-
   function getShopPublicProducts(shopCode, localShopCode, localEffectivePlan) {
     const code = String(shopCode || '').trim().toUpperCase();
     const localCode = String(localShopCode || 'SH-1001').trim().toUpperCase();
@@ -859,7 +1094,7 @@
     if (sh && Array.isArray(sh.forSaleProducts) && sh.forSaleProducts.length) {
       return sh.forSaleProducts.filter((p) => p.forSale !== false);
     }
-    return DEMO_SHOP_STOREFRONTS[code] || [];
+    return [];
   }
 
   let dbInstance = null;
@@ -1053,7 +1288,7 @@
     ]);
     return JSON.stringify({
       app: 'siyanati-pro',
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       settings,
       tickets,
@@ -1061,7 +1296,8 @@
       inventory: getInventory(),
       inventoryTransactions: getInventoryTransactions(),
       storeOrders: getStoreOrders(),
-      suppliers: getSuppliers()
+      suppliers: getSuppliers(),
+      ads: getAds()
     }, null, 2);
   }
 
@@ -1083,208 +1319,61 @@
     if (Array.isArray(payload.inventoryTransactions)) saveInventoryTransactionsList(payload.inventoryTransactions);
     if (Array.isArray(payload.storeOrders)) saveStoreOrdersList(payload.storeOrders);
     if (Array.isArray(payload.suppliers)) saveSuppliersList(payload.suppliers);
+    if (Array.isArray(payload.ads)) saveAdsList(payload.ads);
+  }
+
+  // One-time production cleanup for browsers upgrading from older v7/v8 test builds
+  const PROD_CLEAN_FLAG = 'siyanati_prod_v9_cleaned';
+  async function purgeLegacyDemoDataOnce() {
+    try {
+      if (localStorage.getItem(PROD_CLEAN_FLAG) === '1') return false;
+    } catch (e) {}
+
+    // 1. Remove legacy seeded demo tickets & expenses (preserve any real user tickets)
+    const tickets = await getTickets();
+    for (const t of tickets) {
+      if (t && String(t.id || '').startsWith('t_demo_')) {
+        await deleteTicket(t.id);
+      }
+    }
+    const expenses = await getExpenses();
+    for (const e of expenses) {
+      if (e && String(e.id || '').startsWith('exp_demo_')) {
+        await deleteExpense(e.id);
+      }
+    }
+
+    // 2. Remove legacy seeded demo inventory items
+    const demoInvIds = new Set(['inv_sale_1', 'inv_sale_2', 'inv_sale_3', 'inv_sale_4', 'inv_1', 'inv_2', 'inv_3', 'inv_4']);
+    const inv = getInventory();
+    const cleanedInv = inv.filter((it) => it && !demoInvIds.has(it.id));
+    if (cleanedInv.length !== inv.length) saveInventoryList(cleanedInv);
+
+    // 3. Remove legacy seeded demo suppliers
+    const demoSupIds = new Set(['sup_1', 'sup_2']);
+    const sups = getSuppliers();
+    const cleanedSups = sups.filter((s) => s && !demoSupIds.has(s.id));
+    if (cleanedSups.length !== sups.length) saveSuppliersList(cleanedSups);
+
+    // 4. Clean legacy default demo shop settings if user never customized them
+    const s = await getSettings();
+    if (s && s.shopName === 'مركز النور لصيانة الموبايل واللابتوب' && String(s.phone || '') === '201012345678') {
+      await saveSettings(Object.assign({}, DEFAULT_SETTINGS, {
+        countryIso: s.countryIso || detectCountryOffline(),
+        currency: s.currency || getCountryProfile(detectCountryOffline()).currency,
+        countryCode: s.countryCode || getCountryProfile(detectCountryOffline()).dial
+      }));
+    }
+
+    // 5. Normalize admin store to v9 (5 developers + strip demo shops & legacy plaintext password)
+    getAdminStore();
+
+    try { localStorage.setItem(PROD_CLEAN_FLAG, '1'); } catch (e) {}
+    return true;
   }
 
   async function seedDemoDataIfEmpty() {
-    const existing = await getTickets();
-    if (existing.length > 0) return false;
-
-    const now = Date.now();
-    const day = 86400000;
-    const fmtDate = (ms) => new Date(ms).toISOString().slice(0, 10);
-
-    const demoTickets = [
-      {
-        id: 't_demo_1',
-        ticketNo: 'SR-1001',
-        customerName: 'محمد حسن عبد الله',
-        customerPhone: '01012345671',
-        deviceType: 'mobile',
-        brandModel: 'iPhone 13 Pro',
-        color: 'أزرق سماوي',
-        serial: '356842119044210',
-        lockType: 'pin',
-        lockPin: '4820',
-        lockPattern: [],
-        checklist: ['شريحة SIM', 'كسر بالشاشة'],
-        issue: 'تغيير شاشة أصلية + فحص سماعة المكالمات',
-        notes: 'العميل مستعجل عليه النهاردة مساءً',
-        estimatedCost: 4800,
-        partsCost: 3400,
-        deposit: 1500,
-        warrantyDays: 30,
-        technician: 'أحمد (فني هاردوير)',
-        status: 'ready',
-        durationMinutes: 120,
-        readyAt: new Date(now - 3600000).toISOString(),
-        dueDate: fmtDate(now),
-        deliveredAt: null,
-        photos: [],
-        createdAt: new Date(now - day * 1).toISOString(),
-        updatedAt: new Date(now - 3600000).toISOString(),
-        history: [
-          { status: 'received', at: new Date(now - day * 1).toISOString(), note: 'تم استلام الجهاز' },
-          { status: 'repairing', at: new Date(now - 14400000).toISOString(), note: 'تم تركيب الشاشة الجديدة' },
-          { status: 'ready', at: new Date(now - 3600000).toISOString(), note: 'تم اختبار اللمس والفيس آي دي بنجاح' }
-        ]
-      },
-      {
-        id: 't_demo_2',
-        ticketNo: 'SR-1002',
-        customerName: 'سارة محمود إبراهيم',
-        customerPhone: '01122334455',
-        deviceType: 'laptop',
-        brandModel: 'Dell Latitude 5420',
-        color: 'فضي',
-        serial: 'DL-5420-9981A',
-        lockType: 'none',
-        lockPin: '',
-        lockPattern: [],
-        checklist: ['شاحن / كابل', 'خدوش بالظهر'],
-        issue: 'تنظيف مروحة + تغيير معجون حراري + تركيب SSD 512GB',
-        notes: 'تنزيل ويندوز 11 بدون مسح بارتيشن D',
-        estimatedCost: 2300,
-        partsCost: 1450,
-        deposit: 500,
-        warrantyDays: 90,
-        technician: 'كريم (فني سوفتوير)',
-        status: 'repairing',
-        durationMinutes: 90,
-        readyAt: new Date(now + 47 * 60000).toISOString(),
-        dueDate: fmtDate(now),
-        deliveredAt: null,
-        photos: [],
-        createdAt: new Date(now - day * 1.5).toISOString(),
-        updatedAt: new Date(now - 7200000).toISOString(),
-        history: [
-          { status: 'received', at: new Date(now - day * 1.5).toISOString(), note: 'تم الاستلام مع الشاحن الأصلي' },
-          { status: 'repairing', at: new Date(now - 7200000).toISOString(), note: 'جاري تنزيل النسخة والتعريفات' }
-        ]
-      },
-      {
-        id: 't_demo_3',
-        ticketNo: 'SR-1003',
-        customerName: 'خالد عادل',
-        customerPhone: '01298765432',
-        deviceType: 'mobile',
-        brandModel: 'Samsung Galaxy A54',
-        color: 'أسود',
-        serial: '358910045221901',
-        lockType: 'pattern',
-        lockPin: '',
-        lockPattern: [1, 2, 3, 5, 7, 8, 9],
-        checklist: ['جراب / كفر', 'قاطع باور (لا يعمل)'],
-        issue: 'عطل شحن (سوكيت شحن + آي سي شحن)',
-        notes: 'الجهاز فصل فجأة على الشاحن',
-        estimatedCost: 950,
-        partsCost: 350,
-        deposit: 0,
-        warrantyDays: 14,
-        technician: 'أحمد (فني هاردوير)',
-        status: 'awaiting_approval',
-        durationMinutes: 180,
-        readyAt: new Date(now + 135 * 60000).toISOString(),
-        dueDate: fmtDate(now),
-        deliveredAt: null,
-        photos: [],
-        createdAt: new Date(now - day * 2).toISOString(),
-        updatedAt: new Date(now - day * 1).toISOString(),
-        history: [
-          { status: 'received', at: new Date(now - day * 2).toISOString(), note: 'استلام قاطع باور' },
-          { status: 'awaiting_approval', at: new Date(now - day * 1).toISOString(), note: 'بانتظار موافقة العميل على السعر' }
-        ]
-      },
-      {
-        id: 't_demo_4',
-        ticketNo: 'SR-1004',
-        customerName: 'يوسف طارق',
-        customerPhone: '01555112233',
-        deviceType: 'mobile',
-        brandModel: 'Xiaomi Redmi Note 12',
-        color: 'أخضر',
-        serial: '864219051238844',
-        lockType: 'pin',
-        lockPin: '112233',
-        lockPattern: [],
-        checklist: ['جراب / كفر'],
-        issue: 'تغيير بطارية أصلية',
-        notes: '',
-        estimatedCost: 850,
-        partsCost: 420,
-        deposit: 850,
-        warrantyDays: 30,
-        technician: 'محمود',
-        status: 'delivered',
-        durationMinutes: 60,
-        readyAt: new Date(now - day * 3).toISOString(),
-        dueDate: fmtDate(now - day * 3),
-        deliveredAt: new Date(now - day * 3).toISOString(),
-        photos: [],
-        createdAt: new Date(now - day * 4).toISOString(),
-        updatedAt: new Date(now - day * 3).toISOString(),
-        history: [
-          { status: 'received', at: new Date(now - day * 4).toISOString(), note: 'تم الاستلام' },
-          { status: 'ready', at: new Date(now - day * 3.2).toISOString(), note: 'البطارية تعمل بكفاءة' },
-          { status: 'delivered', at: new Date(now - day * 3).toISOString(), note: 'تم التسليم وتحصيل كامل المبلغ' }
-        ]
-      },
-      {
-        id: 't_demo_5',
-        ticketNo: 'SR-1005',
-        customerName: 'منى سعيد',
-        customerPhone: '01099887766',
-        deviceType: 'tablet',
-        brandModel: 'iPad Air 4',
-        color: 'رمادي',
-        serial: 'DMQ99412Q16M',
-        lockType: 'none',
-        lockPin: '',
-        lockPattern: [],
-        checklist: ['كسر بالشاشة'],
-        issue: 'تغيير باغة (زجاج خارجي فقط)',
-        notes: 'التاتش شغال سليم',
-        estimatedCost: 1800,
-        partsCost: 650,
-        deposit: 500,
-        warrantyDays: 14,
-        technician: 'أحمد (فني هاردوير)',
-        status: 'awaiting_part',
-        durationMinutes: 2880,
-        readyAt: new Date(now + 26 * 3600000).toISOString(),
-        dueDate: fmtDate(now + day * 2),
-        deliveredAt: null,
-        photos: [],
-        createdAt: new Date(now - day * 0.5).toISOString(),
-        updatedAt: new Date(now - day * 0.3).toISOString(),
-        history: [
-          { status: 'received', at: new Date(now - day * 0.5).toISOString(), note: 'تم الاستلام' },
-          { status: 'awaiting_part', at: new Date(now - day * 0.3).toISOString(), note: 'تم طلب الباغة من المورد' }
-        ]
-      }
-    ];
-
-    const demoExpenses = [
-      {
-        id: 'exp_demo_1',
-        title: 'قصدير وفلكس ولوازم لحام',
-        category: 'خامات ومواد صيانة',
-        amount: 320,
-        date: fmtDate(now - day * 2),
-        notes: 'مشتريات من شارع العطار'
-      },
-      {
-        id: 'exp_demo_2',
-        title: 'فاتورة كهرباء المحل',
-        category: 'إيجار ومرافق',
-        amount: 450,
-        date: fmtDate(now - day * 1),
-        notes: ''
-      }
-    ];
-
-    for (const t of demoTickets) await saveTicket(t);
-    for (const e of demoExpenses) await saveExpense(e);
-    return true;
+    return false;
   }
 
   function compressImageFile(file, maxDim, quality) {
@@ -1339,6 +1428,19 @@
     getCountryProfile,
     getPlanPricing,
     PLANS_CATALOG,
+    AD_PACKAGES,
+    AD_CTA_TYPES,
+    AD_AUDIENCES,
+    getAdPackage,
+    getAdPackagePrice,
+    getAds,
+    saveAdsList,
+    saveAd,
+    deleteAd,
+    nextAdCode,
+    recordAdMetric,
+    getActiveAdsForDisplay,
+    mergeCloudAds,
     getInventory,
     saveInventoryItem,
     deleteInventoryItem,
@@ -1355,8 +1457,23 @@
     addSupplierTransaction,
     deleteSupplierTransaction,
     clearSuppliers,
+    MAX_DEVELOPERS,
+    PRIMARY_DEV_ID,
+    PRIMARY_DEV_EMAIL,
     getAdminStore,
     saveAdminStore,
+    isPrimaryDeveloper,
+    findDeveloperByEmail,
+    findDeveloperById,
+    getDevLockout,
+    recordDevLoginFailure,
+    clearDevLoginFailures,
+    addDevAuditLog,
+    verifyDeveloperCredentials,
+    markDeveloperLoggedIn,
+    saveDeveloperSlot,
+    deleteDeveloperSlot,
+    updateDeveloperTotp,
     nextSequentialShopCode,
     addShopReview,
     init,
@@ -1373,6 +1490,7 @@
     clearAllData,
     exportBackup,
     importBackup,
+    purgeLegacyDemoDataOnce,
     seedDemoDataIfEmpty,
     compressImageFile
   };

@@ -3,10 +3,15 @@
 
   const DB = global.SiyanatiDB;
   const Cloud = global.SiyanatiCloud;
+  const Security = global.SiyanatiSecurity;
   const Receipt = global.SiyanatiReceipt;
   const Pattern = global.SiyanatiPattern;
   const Signature = global.SiyanatiSignature;
   const esc = Receipt.esc;
+
+  let logoTapCount = 0;
+  let logoTapTimer = null;
+  const DEV_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 
   function syncCloudTicketSafe(ticket) {
     if (Cloud && Cloud.isConnected() && ticket) {
@@ -24,7 +29,7 @@
   }
 
   const state = {
-    tab: 'home', // home | new | finance | customers | settings | portal
+    tab: 'home', // home | new | finance | customers | settings | portal | ads
     tickets: [],
     expenses: [],
     settings: null,
@@ -77,29 +82,62 @@
     receiptFormat: 'thermal',
     onboarding: {
       active: false,
-      step: 'welcome', // welcome | shop_phone | shop_otp | shop_setup | shop_plan | tech_login
-      generatedOtp: '4829',
+      step: 'welcome', // welcome | shop_phone | shop_setup | shop_plan | tech_login
       phone: '',
       shopName: '',
       address: '',
       countryIso: DB.detectCountryOffline(),
       currency: DB.getCountryProfile(DB.detectCountryOffline()).currency,
       countryCode: DB.getCountryProfile(DB.detectCountryOffline()).dial,
-      ownerPin: '1234',
+      ownerPin: '',
       plan: 'shop',
-      billingCycle: 'yearly',
-      keepDemo: true
+      billingCycle: 'yearly'
     },
     billingCycleView: 'yearly', // monthly | yearly
     checkoutPlanId: null,
+    adPortal: {
+      fromOnboarding: false,
+      subTab: 'create', // create | track
+      selectedPkg: 'featured_7d',
+      countryIso: DB.detectCountryOffline(),
+      ctaType: 'whatsapp',
+      targetCountry: 'ALL',
+      targetAudience: 'all',
+      draftTitle: '',
+      draftText: '',
+      draftAdvertiser: '',
+      draftPhone: '',
+      draftEmail: '',
+      draftCtaValue: '',
+      draftCtaLabel: '',
+      draftPaymentMethod: '',
+      draftPaymentRef: '',
+      draftImage: '',
+      draftReceiptImage: '',
+      lastSubmittedAd: null,
+      trackQuery: ''
+    },
+    adWidget: {
+      index: 0,
+      minimized: false
+    },
     admin: {
-      view: 'closed', // closed | login | otp | dashboard
+      view: 'closed', // closed | login | verify | dashboard
+      activeDevId: '',
+      pendingDevId: '',
       pendingEmail: '',
-      generatedOtp: '',
-      otpExpiresAt: 0,
+      challengeA: 0,
+      challengeB: 0,
+      showPassword: false,
+      lastActivityAt: 0,
       filter: 'all', // all | active | trial | free | suspended
       search: '',
-      subTab: 'shops' // shops | security
+      subTab: 'shops', // shops | customers | permissions | ads
+      custSearch: '',
+      adFilter: 'pending', // pending | approved | rejected | paused | all
+      editingDevId: '', // '' | 'new' | dev.id
+      totpSetupSecret: '',
+      totpSetupDevId: ''
     }
   };
 
@@ -354,19 +392,23 @@
       }
     }
 
-    if (nav) nav.style.display = state.tab === 'portal' ? 'none' : 'flex';
+    if (nav) nav.style.display = (state.tab === 'portal' || state.tab === 'ads') ? 'none' : 'flex';
     if (portalBtn) {
       if (state.tab === 'portal') {
-        portalBtn.textContent = 'رجوع للمحل';
+        portalBtn.textContent = state.settings && state.settings.shopName ? 'رجوع للمحل' : 'الرئيسية';
         portalBtn.classList.add('active');
-        portalBtn.setAttribute('onclick', "SiyanatiApp.setTab('home')");
+        portalBtn.setAttribute('onclick', state.settings && state.settings.shopName ? "SiyanatiApp.setTab('home')" : "SiyanatiApp.replayOnboarding()");
+      } else if (state.tab === 'ads') {
+        portalBtn.textContent = state.adPortal.fromOnboarding ? 'العودة للرئيسية' : 'رجوع للتطبيق';
+        portalBtn.classList.add('active');
+        portalBtn.setAttribute('onclick', "SiyanatiApp.closeAdPortal()");
       } else {
         portalBtn.textContent = 'شاشة العميل';
         portalBtn.classList.remove('active');
         portalBtn.setAttribute('onclick', "SiyanatiApp.openCustomerPortal()");
       }
     }
-    if (roleBtn) roleBtn.style.display = state.tab === 'portal' ? 'none' : 'flex';
+    if (roleBtn) roleBtn.style.display = (state.tab === 'portal' || state.tab === 'ads') ? 'none' : 'flex';
 
     document.querySelectorAll('.nav-btn').forEach((btn) => {
       const t = btn.getAttribute('data-tab');
@@ -1963,18 +2005,17 @@
         ${s.subscriptionStatus === 'trial' ? `
           <div class="btn-row mt-10">
             <button type="button" class="btn btn-primary btn-sm" onclick="SiyanatiApp.openCheckout('${esc(s.plan)}')">💳 اشترك الآن (شهري أو سنوي)</button>
-            <button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.simulateTrialExpiry()">⏩ محاكاة انتهاء الـ 3 أيام</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.downgradeToFree()">الرجوع للمجانية</button>
           </div>
         ` : ''}
       </div>
 
       <div class="card-block">
-        <div class="section-title">معاينة رحلة المستخدم الجديد & لوحة المطور</div>
-        <p class="muted-note">جرّب رحلة أول فتح للتطبيق للعملاء، أو ادخل لوحة المطور الخاصة بـ م. محمود لمتابعة جميع عملاء البرنامج.</p>
+        <div class="section-title">📢 الإعلانات الممولة والترويج</div>
+        <p class="muted-note">روّج لمحلك أو منتجاتك داخل منصة صيانتي بباقات مرنة وبمراجعة رسمية خلال ساعة واحدة بحد أقصى.</p>
         <div class="btn-grid-2">
-          <button class="btn btn-outline" onclick="SiyanatiApp.replayOnboarding()">🚀 تجربة أول فتح للتطبيق</button>
-          <button class="btn btn-primary" onclick="SiyanatiApp.openAdminLogin()">🛡️ لوحة المطور (م. محمود)</button>
+          <button class="btn btn-primary" onclick="SiyanatiApp.openAdPortal(false)">📢 إنشاء / متابعة إعلان ممول</button>
+          <button class="btn btn-outline" onclick="SiyanatiApp.replayOnboarding()">🔄 شاشة اختيار الحساب</button>
         </div>
       </div>
 
@@ -1983,11 +2024,10 @@
         <div class="btn-grid-2">
           <button class="btn btn-outline" onclick="SiyanatiApp.exportData()">⬇️ تصدير نسخة احتياطية (JSON)</button>
           <label class="btn btn-outline">⬆️ استعادة نسخة احتياطية<input type="file" accept=".json,application/json" hidden onchange="SiyanatiApp.importData(this.files)"></label>
-          <button class="btn btn-ghost" onclick="SiyanatiApp.loadDemo()">✨ تحميل بيانات تجريبية</button>
           <button class="btn btn-danger-outline" onclick="SiyanatiApp.wipeData()">🗑️ مسح كل البيانات والبدء من الصفر</button>
         </div>
       </div>
-      ` : '<div class="card-block"><p class="muted-note">انتقل لوضع صاحب المحل (PIN الافتراضي: 1234) لتعديل الإعدادات والنسخ الاحتياطي.</p></div>'}
+      ` : '<div class="card-block"><p class="muted-note">انتقل لوضع صاحب المحل باستخدام الرقم السري الخاص بك لتعديل الإعدادات والنسخ الاحتياطي.</p></div>'}
     `;
   }
 
@@ -2155,7 +2195,6 @@
               <div class="cd-sub">المكسب لا يُضاف للأرباح إلا بعد موافقة العميل أو مرور 24 ساعة بدون اعتراض</div>
               <div class="cd-extend-row">
                 <button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.previewAsCustomer('${esc(t.ticketNo)}')">📱 فتح شاشة العميل للموافقة</button>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.simulate24hAutoConfirm('${esc(t.id)}')">⏩ محاكاة مرور 24 ساعة</button>
               </div>
             </div>
           ` : ''}
@@ -2804,10 +2843,12 @@
             <button type="submit" class="btn btn-outline">متابعة ←</button>
           </form>
 
-          <div class="portal-quick-chips">
-            <span class="muted">أكواد محلات للتجربة السريعة:</span>
-            ${allShops.slice(0, 3).map((sh) => `<button type="button" class="mini-chip-btn" onclick="SiyanatiApp.trackInShop('${esc(sh.shopCode || 'SH-1001')}')">${esc(sh.shopCode || 'SH-1001')} (${esc(sh.shopName)})</button>`).join('')}
-          </div>
+          ${allShops.length ? `
+            <div class="portal-quick-chips">
+              <span class="muted">المحلات المسجلة حالياً:</span>
+              ${allShops.slice(0, 4).map((sh) => `<button type="button" class="mini-chip-btn" onclick="SiyanatiApp.trackInShop('${esc(sh.shopCode || 'SH-1001')}')">${esc(sh.shopCode || 'SH-1001')} (${esc(sh.shopName)})</button>`).join('')}
+            </div>
+          ` : ''}
         </div>
       `;
     }
@@ -2832,7 +2873,6 @@
       matches.push(state.portalCloudTicket);
     }
 
-    const sampleTickets = isLocalShopSelected ? state.tickets.slice(0, 4) : [];
     const stepList = [
       { key: 1, label: 'تم الاستلام' },
       { key: 2, label: 'جاري الفحص' },
@@ -2844,7 +2884,7 @@
       ${switcherHtml}
       <div class="portal-hero">
         <div class="selected-shop-pill">
-          <span>🏪 ${esc(selectedShop ? selectedShop.shopName : state.settings.shopName)} <strong dir="ltr">(${esc(selectedCode)})</strong></span>
+          <span>🏪 ${esc(selectedShop ? selectedShop.shopName : (state.settings.shopName || selectedCode))} <strong dir="ltr">(${esc(selectedCode)})</strong></span>
           <button type="button" class="mini-chip-btn" onclick="SiyanatiApp.clearPortalShopCode()">تغيير المحل</button>
         </div>
 
@@ -2856,21 +2896,14 @@
         ${mode === 'phone' ? `
           <div class="phone-prefix-group" dir="ltr">
             <span class="phone-cc-box">${prof.flag} ${esc(dialPrefix)}</span>
-            <input type="tel" id="portal-phone-inp" class="search-input" placeholder="1012345671" value="${esc(state.portalPhoneLocal)}" oninput="SiyanatiApp.onPortalPhoneInput(this.value)">
+            <input type="tel" id="portal-phone-inp" class="search-input" placeholder="اكتب رقم موبايلك" value="${esc(state.portalPhoneLocal)}" oninput="SiyanatiApp.onPortalPhoneInput(this.value)">
           </div>
           <div class="exp-meta" style="margin-top:6px">كود الدولة (${esc(dialPrefix)}) مكتوب تلقائياً — اكتب باقي رقم موبايلك فقط</div>
         ` : `
           <div class="portal-search-row">
-            <input type="text" id="portal-search-inp" class="search-input" dir="ltr" placeholder="SR-1002" value="${esc(state.portalQuery)}" oninput="SiyanatiApp.onPortalInput(this.value)">
+            <input type="text" id="portal-search-inp" class="search-input" dir="ltr" placeholder="SR-1001" value="${esc(state.portalQuery)}" oninput="SiyanatiApp.onPortalInput(this.value)">
           </div>
         `}
-
-        ${sampleTickets.length ? `
-          <div class="portal-quick-chips">
-            <span class="muted">جرّب تذكرة جاهزة:</span>
-            ${sampleTickets.map((t) => `<button type="button" class="mini-chip-btn" onclick="SiyanatiApp.setPortalQuery('${esc(t.ticketNo)}')">${esc(t.ticketNo)} (${esc(t.brandModel)})</button>`).join('')}
-          </div>
-        ` : ''}
       </div>
 
       ${(mode === 'phone' ? qPhoneDigits.length < 6 : !qReceipt) ? `
@@ -3103,41 +3136,434 @@
     modal.classList.add('open');
   }
 
-  // ==================== SUPER ADMIN PORTAL (MAHMOUD) ====================
+  // ==================== SPONSORED ADS WIDGET (BOTTOM-LEFT) ====================
+  function getCurrentAudienceForAds() {
+    if (state.onboarding.active) return 'all';
+    if (state.tab === 'portal') return 'customers';
+    return 'shops';
+  }
+
+  function formatSlaElapsedAr(createdAtIso) {
+    const mins = Math.max(0, Math.floor((Date.now() - new Date(createdAtIso).getTime()) / 60000));
+    const rem = Math.max(0, 60 - mins);
+    if (rem === 0) return { overdue: true, text: `تجاوز مهلة الساعة (${mins} د منذ التقديم)` };
+    return { overdue: false, text: `مضى ${mins} د — متبقي ${rem} د من مهلة الساعة` };
+  }
+
+  function renderSponsoredAdWidget() {
+    const slot = document.getElementById('sponsored-ad-slot');
+    if (!slot) return;
+
+    // Hide inside Developer Console or Ad Creation Portal
+    if (!state.settings || state.admin.view !== 'closed' || state.tab === 'ads') {
+      slot.innerHTML = '';
+      slot.className = 'sponsored-ad-slot hidden';
+      return;
+    }
+
+    const navHidden = state.onboarding.active || state.tab === 'portal';
+    slot.className = 'sponsored-ad-slot' + (navHidden ? ' no-bottom-nav' : '') + (state.adWidget.minimized ? ' minimized' : '');
+
+    if (state.adWidget.minimized) {
+      slot.innerHTML = `
+        <button type="button" class="ad-mini-pill" onclick="SiyanatiApp.toggleAdWidget(false)" title="عرض الإعلانات الممولة">
+          <span>📢</span>
+          <span>إعلانات</span>
+        </button>
+      `;
+      return;
+    }
+
+    const countryIso = (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
+    const audience = getCurrentAudienceForAds();
+    const activeAds = DB.getActiveAdsForDisplay(countryIso, audience);
+
+    if (!activeAds.length) {
+      slot.innerHTML = `
+        <div class="sponsored-ad-card ad-cta-placeholder">
+          <div class="ad-card-top">
+            <span class="ad-badge-pill">📢 مساحة إعلانية</span>
+            <button type="button" class="ad-min-btn" onclick="SiyanatiApp.toggleAdWidget(true)" aria-label="تصغير">−</button>
+          </div>
+          <div class="ad-placeholder-title">أعلن لنشاطك هنا</div>
+          <div class="ad-placeholder-desc">اوصل لآلاف العملاء وأصحاب مراكز الصيانة بباقات مرنة ومراجعة خلال ساعة.</div>
+          <button type="button" class="ad-cta-btn primary" onclick="SiyanatiApp.openAdPortal(${state.onboarding.active ? 'true' : 'false'})">🚀 ابدأ إعلانك الآن</button>
+        </div>
+      `;
+      return;
+    }
+
+    const idx = state.adWidget.index % activeAds.length;
+    const ad = activeAds[idx];
+    const pkg = DB.getAdPackage(ad.packageId);
+    const ctaDef = DB.AD_CTA_TYPES.find((c) => c.id === ad.ctaType) || DB.AD_CTA_TYPES[0];
+    const btnText = ad.ctaLabel || ctaDef.btnText;
+    const tierClass = ad.packageId === 'vip_30d' ? 'tier-vip' : (ad.packageId === 'featured_7d' ? 'tier-featured' : 'tier-starter');
+
+    // Record impression once per render rotation cycle
+    if (slot.getAttribute('data-last-ad-id') !== ad.id) {
+      slot.setAttribute('data-last-ad-id', ad.id);
+      DB.recordAdMetric(ad.id, 'impressions');
+    }
+
+    slot.innerHTML = `
+      <div class="sponsored-ad-card ${tierClass}">
+        <div class="ad-card-top">
+          <span class="ad-badge-pill">${esc(pkg.badge || 'إعلان ممول')}</span>
+          <div class="ad-top-controls">
+            ${activeAds.length > 1 ? `<span class="ad-rot-count" dir="ltr">${idx + 1}/${activeAds.length}</span>` : ''}
+            ${activeAds.length > 1 ? `<button type="button" class="ad-min-btn" onclick="SiyanatiApp.nextSponsoredAd()" title="الإعلان التالي">‹</button>` : ''}
+            <button type="button" class="ad-min-btn" onclick="SiyanatiApp.toggleAdWidget(true)" aria-label="تصغير">−</button>
+          </div>
+        </div>
+        ${ad.image ? `<div class="ad-thumb-wrap"><img src="${ad.image}" alt="${esc(ad.title)}"></div>` : ''}
+        <div class="ad-card-title">${esc(ad.title)}</div>
+        <div class="ad-card-desc">${esc(ad.description)}</div>
+        <div class="ad-card-sponsor">بواسطة: ${esc(ad.advertiserName)}</div>
+        <button type="button" class="ad-cta-btn" onclick="SiyanatiApp.onSponsoredAdClick('${esc(ad.id)}')">${esc(btnText)}</button>
+        <button type="button" class="ad-advertise-link" onclick="SiyanatiApp.openAdPortal(${state.onboarding.active ? 'true' : 'false'})">📢 أعلن معنا هنا</button>
+      </div>
+    `;
+  }
+
+  // ==================== SELF-SERVICE ADVERTISING PORTAL ====================
+  function renderAdPortal() {
+    const ap = state.adPortal;
+    const countryIso = ap.countryIso || (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
+    const prof = DB.getCountryProfile(countryIso);
+    const selectedPricing = DB.getAdPackagePrice(ap.selectedPkg, countryIso);
+    const ctaDef = DB.AD_CTA_TYPES.find((c) => c.id === ap.ctaType) || DB.AD_CTA_TYPES[0];
+    const payMethods = prof.paymentDetails || [];
+
+    const previewTitle = ap.draftTitle.trim() || 'عنوان إعلانك الجذاب يظهر هنا';
+    const previewDesc = ap.draftText.trim() || 'اكتب وصفاً مختصراً لعرضك أو خدمتك ليظهر بوضوح في ركن الإعلانات أسفل يسار الشاشة.';
+    const previewSponsor = ap.draftAdvertiser.trim() || 'اسم محلك أو شركتك';
+    const previewBtn = ap.draftCtaLabel.trim() || ctaDef.btnText;
+    const previewTier = ap.selectedPkg === 'vip_30d' ? 'tier-vip' : (ap.selectedPkg === 'featured_7d' ? 'tier-featured' : 'tier-starter');
+
+    // Track tab results
+    const tq = String(ap.trackQuery || '').trim().toLowerCase();
+    const allAds = DB.getAds();
+    const trackedAds = tq
+      ? allAds.filter((a) =>
+          String(a.adCode || '').toLowerCase() === tq ||
+          String(a.advertiserPhone || '').replace(/[^\d]/g, '').endsWith(tq.replace(/[^\d]/g, '')) && tq.replace(/[^\d]/g, '').length >= 6
+        )
+      : [];
+
+    const adStatusBadge = {
+      pending: { label: '⏳ قيد المراجعة الرسمية', color: '#E9C46A', bg: 'rgba(233,196,106,0.16)' },
+      approved: { label: '✅ مقبول ومنشور الآن', color: '#4ADE9B', bg: 'rgba(74,222,155,0.16)' },
+      rejected: { label: '❌ مرفوض', color: '#F07B7B', bg: 'rgba(240,123,123,0.16)' },
+      paused: { label: '⏸️ متوقف مؤقتاً', color: '#94A3B8', bg: 'rgba(148,163,184,0.16)' },
+      expired: { label: '⌛ منتهي الصلاحية', color: '#94A3B8', bg: 'rgba(148,163,184,0.14)' }
+    };
+
+    return `
+      <div class="ad-portal-wrap">
+        <div class="ad-portal-hero">
+          <div class="ad-hero-badge">📢 منصة صيانتي للإعلانات الممولة</div>
+          <h2>أطلق إعلانك الممول داخل تطبيق صيانتي في دقائق</h2>
+          <p>اعرض متجرك، منتجاتك، قطع الغيار، أو خدماتك أمام آلاف العملاء وأصحاب مراكز الصيانة والفنيين في نافذة الإعلانات المخصصة أسفل يسار الشاشة.</p>
+          <div class="ad-sla-formal-banner">
+            <div class="ad-sla-icon">⚖️</div>
+            <div>
+              <strong>تنويه رسمي بشأن سياسة المراجعة والاعتماد:</strong>
+              <span>تخضع كافة طلبات الإعلانات الممولة لمراجعة دقيقة من قِبل إدارة منصة <strong>صيانتي</strong> للتحقق من جودة المحتوى وتوافقه مع المعايير المهنية، على أن يتم إشعاركم بـ <strong>الموافقة ونشر الإعلان أو الرفض مع بيان السبب خلال مدة أقصاها ساعة واحدة (60 دقيقة)</strong> من وقت تقديم الطلب.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="portal-dual-tabs">
+          <button type="button" class="portal-dual-tab ${ap.subTab === 'create' ? 'active' : ''}" onclick="SiyanatiApp.adSetSubTab('create')">
+            ✨ إنشاء إعلان ممول جديد
+          </button>
+          <button type="button" class="portal-dual-tab ${ap.subTab === 'track' ? 'active' : ''}" onclick="SiyanatiApp.adSetSubTab('track')">
+            🔍 تتبع حالة إعلاني
+          </button>
+        </div>
+
+        ${ap.subTab === 'track' ? `
+          <div class="card-block">
+            <div class="section-title">متابعة حالة طلب الإعلان والإحصائيات</div>
+            <p class="muted-note">أدخل الكود المرجعي للإعلان (مثل <strong dir="ltr">AD-1001</strong>) أو رقم الموبايل المسجل في الطلب.</p>
+            <div class="comm-pct-row">
+              <input type="text" id="ad-track-input" class="search-input" dir="ltr" placeholder="AD-1001 أو رقم الموبايل" value="${esc(ap.trackQuery)}" oninput="SiyanatiApp.adSetTrackQuery(this.value)">
+              <button type="button" class="btn btn-primary" onclick="SiyanatiApp.adRefreshTrack()">بحث</button>
+            </div>
+          </div>
+          ${!tq ? `
+            <div class="empty-state">
+              <div class="empty-icon">📊</div>
+              <h3>أدخل كود الإعلان لمتابعة حالته فوراً</h3>
+              <p>يمكنك معرفة حالة المراجعة (خلال ساعة واحدة بحد أقصى)، عدد المشاهدات والنقرات، وتاريخ انتهاء الحملة.</p>
+            </div>
+          ` : (trackedAds.length === 0 ? `
+            <div class="empty-state">
+              <div class="empty-icon">🔎</div>
+              <h3>لم يتم العثور على طلب إعلان بهذا الرقم</h3>
+              <p>تأكد من كتابة الكود المرجعي (مثل AD-1001) أو رقم الهاتف بشكل صحيح.</p>
+            </div>
+          ` : trackedAds.map((ad) => {
+            const st = adStatusBadge[ad.status] || adStatusBadge.pending;
+            const pkg = DB.getAdPackage(ad.packageId);
+            const sla = ad.status === 'pending' ? formatSlaElapsedAr(ad.createdAt) : null;
+            return `
+              <div class="card-block ad-track-card">
+                <div class="ticket-card-head">
+                  <div>
+                    <div class="ticket-model">${esc(ad.title)} <span class="brand-pro" dir="ltr">${esc(ad.adCode)}</span></div>
+                    <div class="ticket-sub">${esc(ad.advertiserName)} • ${esc(pkg.name)} (${pkg.durationDays} أيام)</div>
+                  </div>
+                  <span class="status-badge" style="color:${st.color};background:${st.bg}">${st.label}</span>
+                </div>
+                ${sla ? `<div class="ad-sla-chip ${sla.overdue ? 'warn' : ''}">⏱️ ${esc(sla.text)}</div>` : ''}
+                ${ad.status === 'approved' ? `
+                  <div class="ticket-meta-pills mt-10">
+                    <span class="mini-pill ok">👁️ المشاهدات: ${Number(ad.impressions) || 0}</span>
+                    <span class="mini-pill ok">👆 النقرات: ${Number(ad.clicks) || 0}</span>
+                    ${ad.expiresAt ? `<span class="mini-pill">📅 ينتهي: ${esc(Receipt.formatDateAr(ad.expiresAt))}</span>` : ''}
+                  </div>
+                ` : ''}
+                ${ad.status === 'rejected' ? `
+                  <div class="approval-proof rejected mt-10">
+                    <strong>قرار الإدارة (سبب الرفض):</strong>
+                    <div class="exp-meta">${esc(ad.reviewNote || 'لم يتوافق الإعلان مع سياسة النشر الخاصة بالمنصة. يرجى التواصل مع الإدارة للمراجعة أو استرداد المبلغ.')}</div>
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join(''))}
+        ` : (ap.lastSubmittedAd ? `
+          <div class="card-block ad-success-card">
+            <div class="ad-success-icon">✅</div>
+            <h3>تم استلام طلب إعلانكم الممول بنجاح</h3>
+            <div class="ad-code-badge" dir="ltr">${esc(ap.lastSubmittedAd.adCode)}</div>
+            <p class="ad-formal-confirm-text">
+              شكراً لاختياركم منصة <strong>صيانتي</strong>. تم تسجيل طلبكم وإحالته مباشرة إلى فريق المراجعة والاعتماد.
+              <br><strong>يُرجى العلم بأنه يتم مراجعة الطلب وإصدار قرار الموافقة والنشر أو الاعتذار (الرفض) خلال ساعة واحدة بحد أقصى</strong> من لحظة التقديم.
+            </p>
+            <div class="detail-box">
+              <div class="detail-row"><span>الباقة المختارة:</span><strong>${esc(DB.getAdPackage(ap.lastSubmittedAd.packageId).name)} (${ap.lastSubmittedAd.durationDays} أيام)</strong></div>
+              <div class="detail-row"><span>قيمة الباقة:</span><strong>${esc(Receipt.formatMoney(ap.lastSubmittedAd.price, ap.lastSubmittedAd.currency))}</strong></div>
+              <div class="detail-row"><span>حالة الطلب الحالية:</span><strong style="color:#E9C46A">⏳ قيد المراجعة الإدارية (مهلة ساعة واحدة)</strong></div>
+              <div class="detail-row"><span>مرجع التحويل:</span><strong dir="ltr">${esc(ap.lastSubmittedAd.paymentRef || '—')}</strong></div>
+            </div>
+            <div class="btn-grid-2 mt-10">
+              <a class="btn btn-wa" href="https://wa.me/${DB.PAYMENT_WHATSAPP}?text=${encodeURIComponent(`مرحباً إدارة صيانتي، قمت بتقديم طلب إعلان ممول برقم مرجعي ${ap.lastSubmittedAd.adCode} (${ap.lastSubmittedAd.title}) — الباقة: ${DB.getAdPackage(ap.lastSubmittedAd.packageId).name} — مرجع التحويل: ${ap.lastSubmittedAd.paymentRef || 'مرفق'}`)}" target="_blank" rel="noopener">💬 إرسال إشعار للإدارة (واتساب)</a>
+              <button type="button" class="btn btn-outline" onclick="SiyanatiApp.adTrackCode('${esc(ap.lastSubmittedAd.adCode)}')">🔍 متابعة حالة الطلب</button>
+            </div>
+            <button type="button" class="btn btn-ghost btn-block mt-10" onclick="SiyanatiApp.adStartAnother()">+ تقديم إعلان ممول آخر</button>
+          </div>
+        ` : `
+          <form onsubmit="SiyanatiApp.submitAdRequest(event)">
+            <!-- STEP 1: AUTOMATIC PACKAGES -->
+            <div class="card-block">
+              <div class="section-head-row">
+                <div class="section-title">1. اختر باقة الإعلان المناسبة (تسعير تلقائي بعملة بلدك)</div>
+                <select class="ad-country-mini" onchange="SiyanatiApp.adSetCountry(this.value)">
+                  ${Object.values(DB.COUNTRY_PROFILES).map((cp) => `<option value="${cp.code}" ${countryIso === cp.code ? 'selected' : ''}>${cp.flag} ${cp.name} (${cp.currency})</option>`).join('')}
+                </select>
+              </div>
+              <div class="ad-packages-grid">
+                ${DB.AD_PACKAGES.map((pkg) => {
+                  const pr = DB.getAdPackagePrice(pkg.id, countryIso);
+                  const isSel = ap.selectedPkg === pkg.id;
+                  return `
+                    <button type="button" class="ad-pkg-card ${isSel ? 'selected' : ''} ${pkg.popular ? 'popular' : ''}" onclick="SiyanatiApp.adSelectPackage('${pkg.id}')">
+                      <div class="ad-pkg-head">
+                        <strong>${esc(pkg.name)}</strong>
+                        ${pkg.popular ? '<span class="brand-pro">الأكثر اختياراً</span>' : `<span class="mini-pill">${pkg.durationDays} أيام</span>`}
+                      </div>
+                      <div class="ad-pkg-price">${pr.price.toLocaleString('ar-EG')} <span>${esc(pr.currency)} / ${pkg.durationDays} يوم</span></div>
+                      <ul class="ad-pkg-feats">
+                        ${pkg.features.map((f) => `<li>✓ ${esc(f)}</li>`).join('')}
+                      </ul>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- STEP 2: AD CONTENT & TARGETING + LIVE PREVIEW -->
+            <div class="card-block">
+              <div class="section-title">2. تصميم ومحتوى الإعلان والاستهداف الذكي</div>
+              <div class="ad-builder-layout">
+                <div class="ad-builder-fields">
+                  <div class="form-grid">
+                    <div class="field">
+                      <label>اسم المعلن / المحل / الشركة *</label>
+                      <input type="text" name="advertiserName" required maxlength="60" placeholder="مثال: شركة التوحيد لقطع الغيار" value="${esc(ap.draftAdvertiser)}" oninput="SiyanatiApp.adUpdateDraft('draftAdvertiser', this.value)">
+                    </div>
+                    <div class="field">
+                      <label>رقم هاتف / واتساب المعلن للتواصل *</label>
+                      <input type="tel" name="advertiserPhone" required dir="ltr" placeholder="${prof.dial ? '+' + prof.dial + '...' : '+2010...'}" value="${esc(ap.draftPhone)}" oninput="SiyanatiApp.adUpdateDraft('draftPhone', this.value)">
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label>البريد الإلكتروني (اختياري لاستلام إشعارات الإعلان)</label>
+                    <input type="email" name="advertiserEmail" dir="ltr" placeholder="name@example.com" value="${esc(ap.draftEmail)}" oninput="SiyanatiApp.adUpdateDraft('draftEmail', this.value)">
+                  </div>
+                  <div class="field">
+                    <label>عنوان الإعلان الرئيسي * (حتى 55 حرفاً)</label>
+                    <input type="text" name="title" required maxlength="55" placeholder="مثال: خصم 25% على شاشات الآيفون الأصلية" value="${esc(ap.draftTitle)}" oninput="SiyanatiApp.adUpdateDraft('draftTitle', this.value)">
+                  </div>
+                  <div class="field">
+                    <label>نص الإعلان الترويجي * (حتى 130 حرفاً)</label>
+                    <textarea name="description" required rows="2" maxlength="130" placeholder="اكتب عرضك باختصار ووضوح لجذب العملاء..." oninput="SiyanatiApp.adUpdateDraft('draftText', this.value)">${esc(ap.draftText)}</textarea>
+                  </div>
+
+                  <div class="form-grid">
+                    <div class="field">
+                      <label>طريقة تواصل العميل عند الضغط على الإعلان *</label>
+                      <select name="ctaType" onchange="SiyanatiApp.adSetCtaType(this.value)">
+                        ${DB.AD_CTA_TYPES.map((c) => `<option value="${c.id}" ${ap.ctaType === c.id ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label>وجهة الزر (${esc(ctaDef.label)}) *</label>
+                      <input type="text" name="ctaValue" required dir="ltr" placeholder="${esc(ctaDef.placeholder)}" value="${esc(ap.draftCtaValue)}" oninput="SiyanatiApp.adUpdateDraft('draftCtaValue', this.value)">
+                    </div>
+                  </div>
+
+                  <div class="form-grid">
+                    <div class="field">
+                      <label>نص زر الإعلان (اختياري)</label>
+                      <input type="text" name="ctaLabel" maxlength="24" placeholder="${esc(ctaDef.btnText)}" value="${esc(ap.draftCtaLabel)}" oninput="SiyanatiApp.adUpdateDraft('draftCtaLabel', this.value)">
+                    </div>
+                    <div class="field">
+                      <label>صورة / بانر الإعلان (اختياري)</label>
+                      <div class="logo-row">
+                        <label class="btn btn-outline btn-sm">🖼️ رفع صورة<input type="file" accept="image/*" hidden onchange="SiyanatiApp.adUploadImage(this.files, 'draftImage')"></label>
+                        ${ap.draftImage ? `<button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.adClearImage('draftImage')">حذف</button>` : '<span class="exp-meta">تُضغط تلقائياً</span>'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="form-grid">
+                    <div class="field">
+                      <label>الدولة المستهدفة لعرض الإعلان</label>
+                      <select name="targetCountry" onchange="SiyanatiApp.adUpdateDraft('targetCountry', this.value)">
+                        <option value="ALL" ${ap.targetCountry === 'ALL' ? 'selected' : ''}>🌍 جميع الدول</option>
+                        ${Object.values(DB.COUNTRY_PROFILES).map((cp) => `<option value="${cp.code}" ${ap.targetCountry === cp.code ? 'selected' : ''}>${cp.flag} ${cp.name} فقط</option>`).join('')}
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label>الجمهور المستهدف</label>
+                      <select name="targetAudience" onchange="SiyanatiApp.adUpdateDraft('targetAudience', this.value)">
+                        ${DB.AD_AUDIENCES.map((au) => `<option value="${au.id}" ${ap.targetAudience === au.id ? 'selected' : ''}>${esc(au.label)}</option>`).join('')}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- LIVE PREVIEW BOX -->
+                <div class="ad-live-preview-col">
+                  <div class="ad-preview-label">👁️ معاينة حية لظهور إعلانك أسفل يسار الشاشة:</div>
+                  <div class="sponsored-ad-card ${previewTier} preview-mode" id="ad-live-preview-card">
+                    <div class="ad-card-top">
+                      <span class="ad-badge-pill">${esc(selectedPricing.pkg.badge)}</span>
+                      <span class="ad-rot-count">معاينة</span>
+                    </div>
+                    ${ap.draftImage ? `<div class="ad-thumb-wrap"><img src="${ap.draftImage}" alt="معاينة الإعلان"></div>` : ''}
+                    <div class="ad-card-title" id="ad-prev-title">${esc(previewTitle)}</div>
+                    <div class="ad-card-desc" id="ad-prev-desc">${esc(previewDesc)}</div>
+                    <div class="ad-card-sponsor" id="ad-prev-sponsor">بواسطة: ${esc(previewSponsor)}</div>
+                    <div class="ad-cta-btn" id="ad-prev-btn">${esc(previewBtn)}</div>
+                  </div>
+                  <div class="exp-meta mt-10">سيظهر الإعلان تلقائياً بهذا التصميم بمجرد اعتماد الإدارة له.</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- STEP 3: PAYMENT & SUBMISSION -->
+            <div class="card-block">
+              <div class="section-title">3. سداد قيمة الباقة وإرسال الطلب للاعتماد</div>
+              <div class="ad-summary-strip">
+                <span>الباقة: <strong>${esc(selectedPricing.pkg.name)} (${selectedPricing.durationDays} أيام)</strong></span>
+                <span class="ad-summary-total">${selectedPricing.price.toLocaleString('ar-EG')} ${esc(selectedPricing.currency)}</span>
+              </div>
+
+              <div class="pay-accounts-list mt-10">
+                ${payMethods.map((pm) => `
+                  <div class="pay-account-item">
+                    <div>
+                      <strong>${esc(pm.label)}</strong>
+                      <div class="pay-account-val" dir="ltr">${esc(pm.value)}</div>
+                      <div class="exp-meta">${esc(pm.note)}</div>
+                    </div>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.copyText('${esc(pm.value)}')">نسخ 📋</button>
+                  </div>
+                `).join('')}
+              </div>
+
+              <div class="form-grid mt-10">
+                <div class="field">
+                  <label>وسيلة التحويل المستخدمة *</label>
+                  <select name="paymentMethod" required>
+                    ${payMethods.map((pm) => `<option value="${esc(pm.label)}" ${ap.draftPaymentMethod === pm.label ? 'selected' : ''}>${esc(pm.label)}</option>`).join('')}
+                    <option value="تحويل بنكي / محفظة أخرى">تحويل بنكي / محفظة أخرى</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>رقم العملية / المحول منه (مرجع السداد) *</label>
+                  <input type="text" name="paymentRef" required dir="ltr" placeholder="رقم المرجع أو الرقم المحوّل منه" value="${esc(ap.draftPaymentRef)}" oninput="SiyanatiApp.adUpdateDraft('draftPaymentRef', this.value)">
+                </div>
+              </div>
+
+              <div class="field">
+                <label>صورة إيصال التحويل (اختياري — يُسرّع الاعتماد)</label>
+                <div class="logo-row">
+                  <label class="btn btn-outline btn-sm">🧾 إرفاق صورة التحويل<input type="file" accept="image/*" hidden onchange="SiyanatiApp.adUploadImage(this.files, 'draftReceiptImage')"></label>
+                  ${ap.draftReceiptImage ? `<span class="mini-pill ok">✓ تم إرفاق الإيصال</span><button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.adClearImage('draftReceiptImage')">حذف</button>` : '<span class="exp-meta">اختياري</span>'}
+                </div>
+              </div>
+
+              <div class="ad-sla-confirm-note">
+                ⏱️ <strong>تعهد رسمي:</strong> لن يتم نشر الإعلان إلا بعد مراجعة إدارة منصة صيانتي، وسيتم إصدار قرار <strong>الموافقة أو الرفض خلال ساعة واحدة بحد أقصى</strong>.
+              </div>
+
+              <button type="submit" class="btn btn-primary btn-lg btn-block mt-10">📩 إرسال طلب الإعلان للمراجعة الرسمية</button>
+            </div>
+          </form>
+        `)}
+      </div>
+    `;
+  }
+
+  // ==================== DEVELOPER CONSOLE (5 DEVS + 4 SECTIONS + SMART SECURITY) ====================
   function syncCurrentShopToAdminRegistry() {
     const store = DB.getAdminStore();
     const s = state.settings;
     if (!s) return store;
-    // Ensure legacy demo shops in localStorage always have sequential shopCode & ratings
-    let codeSeq = 1002;
-    (store.shops || []).forEach((sh) => {
-      if (!sh.shopCode && !sh.isLocal) {
-        sh.shopCode = 'SH-' + codeSeq++;
-      }
-      if (sh.ratingAvg == null) { sh.ratingAvg = 4.5; sh.ratingCount = 12; }
-      if (!Array.isArray(sh.reviews)) sh.reviews = [];
-    });
 
-    const existingLocal = store.shops.find((x) => x.id === 'local_this_shop');
+    // Clean production: register local shop ONLY when the shop owner actually entered a real shop name
+    if (!s.shopName || !s.shopName.trim()) {
+      const before = (store.shops || []).length;
+      store.shops = (store.shops || []).filter((x) => x.id !== 'local_this_shop');
+      if (store.shops.length !== before) DB.saveAdminStore(store);
+      return store;
+    }
+
+    const existingLocal = (store.shops || []).find((x) => x.id === 'local_this_shop');
     const localShop = {
       id: 'local_this_shop',
       shopCode: s.shopCode || 'SH-1001',
-      shopName: s.shopName || 'محلي الحالي',
-      ownerName: 'صاحب هذا المحل (الجهاز الحالي)',
-      phone: s.phone || '01000000000',
-      city: s.area || s.address || 'القاهرة - التحرير',
-      specialty: 'صيانة موبايلات ولابتوب وتابلت',
+      shopName: s.shopName.trim(),
+      ownerName: s.ownerName || 'صاحب المحل',
+      phone: s.phone || '',
+      city: s.area || s.address || '',
+      specialty: s.specialty || 'صيانة موبايلات ولابتوب وإلكترونيات',
       currency: s.currency || 'ج.م',
       plan: s.plan || 'free',
       billingCycle: s.billingCycle || 'monthly',
       status: s.subscriptionStatus || (s.plan === 'free' ? 'free' : 'active'),
       ticketsCount: state.tickets.length,
-      ratingAvg: existingLocal ? (existingLocal.ratingAvg || 4.8) : 4.8,
-      ratingCount: existingLocal ? (existingLocal.ratingCount || 15) : 15,
-      reviews: existingLocal && Array.isArray(existingLocal.reviews) ? existingLocal.reviews : [
-        { customer: 'يوسف طارق', stars: 5, pct: 100, note: 'تغيير بطارية أصلية وتسليم في الميعاد', at: new Date(Date.now() - 86400000 * 2).toISOString() }
-      ],
-      joinedAt: s.createdAt || new Date().toISOString(),
+      forSaleCount: DB.getInventory().filter((it) => it.forSale).length,
+      ratingAvg: existingLocal ? (Number(existingLocal.ratingAvg) || 0) : 0,
+      ratingCount: existingLocal ? (Number(existingLocal.ratingCount) || 0) : 0,
+      reviews: existingLocal && Array.isArray(existingLocal.reviews) ? existingLocal.reviews : [],
+      joinedAt: (existingLocal && existingLocal.joinedAt) || s.createdAt || new Date().toISOString(),
       expiresAt: s.subscriptionStatus === 'trial' ? s.trialEndsAt : s.paidEndsAt,
       isLocal: true
     };
@@ -3148,225 +3574,687 @@
     return store;
   }
 
+  function getActiveDeveloper() {
+    if (!state.admin.activeDevId) return null;
+    return DB.findDeveloperById(state.admin.activeDevId);
+  }
+
+  function buildDeveloperCustomersList(store) {
+    const map = new Map();
+    const normKey = (phone, name) => {
+      const digits = String(phone || '').replace(/[^\d]/g, '').slice(-9);
+      return digits || ('name_' + String(name || 'unknown').trim().toLowerCase());
+    };
+    const ensure = (name, phone) => {
+      const k = normKey(phone, name);
+      if (!map.has(k)) {
+        map.set(k, {
+          key: k,
+          name: name || 'عميل بدون اسم',
+          phone: phone || '',
+          tickets: [],
+          orders: [],
+          reviews: [],
+          totalSpent: 0,
+          disputes: 0,
+          lastAt: ''
+        });
+      }
+      const c = map.get(k);
+      if ((!c.name || c.name === 'عميل بدون اسم') && name) c.name = name;
+      if (!c.phone && phone) c.phone = phone;
+      return c;
+    };
+
+    state.tickets.forEach((t) => {
+      const c = ensure(t.customerName, t.customerPhone);
+      c.tickets.push(t);
+      if (t.status === 'delivered') c.totalSpent += (Number(t.estimatedCost) || 0);
+      if (t.status === 'delivery_disputed') c.disputes += 1;
+      const dt = t.updatedAt || t.createdAt || '';
+      if (dt > c.lastAt) c.lastAt = dt;
+    });
+
+    DB.getStoreOrders().forEach((o) => {
+      const c = ensure(o.customerName, o.customerPhone);
+      c.orders.push(o);
+      if (o.status === 'completed') c.totalSpent += (Number(o.totalAmount) || 0);
+      if ((o.at || '') > c.lastAt) c.lastAt = o.at || '';
+    });
+
+    (store.shops || []).forEach((sh) => {
+      (sh.reviews || []).forEach((r) => {
+        const c = ensure(r.customer, r.phone || '');
+        c.reviews.push(Object.assign({ shopName: sh.shopName, shopCode: sh.shopCode }, r));
+        if ((r.at || '') > c.lastAt) c.lastAt = r.at || '';
+      });
+    });
+
+    return Array.from(map.values()).sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)));
+  }
+
   function renderAdminPortal() {
     const ad = state.admin;
     const store = syncCurrentShopToAdminRegistry();
 
+    // ---------- STEP 1: SECURE LOGIN ----------
     if (ad.view === 'login') {
+      const lock = DB.getDevLockout();
+      const remMins = Math.ceil((lock.remainingMs || 0) / 60000);
       return `
         <div class="ob-wrap">
           <div class="ob-topbar">
             <button type="button" class="ob-back-btn" onclick="SiyanatiApp.closeAdmin()">→ خروج</button>
-            <span class="ob-version-tag">🛡️ دخول المطور والمالك</span>
+            <span class="ob-version-tag">🛡️ بوابة المطورين المشفّرة</span>
           </div>
-          <div class="ob-card">
+          <div class="ob-card dev-auth-card">
             <div class="admin-shield-head">
-              <div class="admin-shield-icon">🛡️</div>
-              <h2>لوحة تحكم المطور — ${esc(store.adminName)}</h2>
-              <p class="muted-note">دخول محمي بالبريد الإلكتروني وكلمة المرور + كود تحقق OTP يُرسل إلى بريدك الإلكتروني.</p>
+              <div class="admin-shield-icon">🔐</div>
+              <h2>تسجيل دخول فريق المطورين</h2>
+              <p class="muted-note">بوابة محمية بتشفير SHA-256 وحماية ضد التخمين (قفل تلقائي بعد 5 محاولات) + تحقق ثنائي TOTP وإغلاق تلقائي للجلسة.</p>
             </div>
-            <div class="ob-demo-sms">
-              بيانات الدخول الحالية:<br>
-              الإيميل: <strong dir="ltr">${esc(store.adminEmail)}</strong><br>
-              الباسورد: <strong dir="ltr">${esc(store.adminPassword)}</strong>
-            </div>
-            <form onsubmit="SiyanatiApp.adminSubmitCreds(event)">
-              <div class="field">
-                <label>البريد الإلكتروني الخاص بالمطور *</label>
-                <input type="text" name="email" required dir="ltr" placeholder="mahmoud@siyanati.app" value="${esc(store.adminEmail)}">
+            ${lock.locked ? `
+              <div class="approval-proof rejected">
+                <strong>🔒 تم تفعيل القفل الأمني المؤقت</strong>
+                <div class="exp-meta">تم رصد ${lock.attempts} محاولات دخول غير صحيحة. يرجى الانتظار حوالي <strong>${remMins} دقيقة</strong> قبل المحاولة مجدداً.</div>
               </div>
-              <div class="field">
-                <label>كلمة المرور *</label>
-                <input type="text" name="password" required dir="ltr" placeholder="••••••••" value="${esc(store.adminPassword)}">
-              </div>
-              <button type="submit" class="btn btn-primary btn-lg btn-block">إرسال كود OTP على الإيميل ←</button>
-            </form>
+            ` : `
+              ${lock.attempts > 0 ? `<div class="mini-pill warn" style="margin-bottom:12px">⚠️ تنبيه أمني: محاولات فاشلة (${lock.attempts} / 5)</div>` : ''}
+              <form onsubmit="SiyanatiApp.adminSubmitCreds(event)" autocomplete="off">
+                <div class="field">
+                  <label>البريد الإلكتروني المعتمد للمطور *</label>
+                  <input type="email" name="email" required dir="ltr" autocomplete="off" placeholder="developer@domain.com">
+                </div>
+                <div class="field">
+                  <label>كلمة المرور *</label>
+                  <div class="pass-input-wrap">
+                    <input type="${ad.showPassword ? 'text' : 'password'}" name="password" required dir="ltr" autocomplete="new-password" placeholder="أدخل كلمة المرور">
+                    <button type="button" class="pass-eye-btn" onclick="SiyanatiApp.adminTogglePassVis()" aria-label="إظهار أو إخفاء كلمة المرور">${ad.showPassword ? '🙈' : '👁️'}</button>
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary btn-lg btn-block">التحقق والمتابعة ←</button>
+              </form>
+            `}
           </div>
         </div>
       `;
     }
 
-    if (ad.view === 'otp') {
+    // ---------- STEP 2: SMART 2ND FACTOR (GOOGLE AUTHENTICATOR TOTP OR SECURITY CHALLENGE) ----------
+    if (ad.view === 'verify') {
+      const pendingDev = DB.findDeveloperById(ad.pendingDevId);
+      if (!pendingDev) {
+        ad.view = 'login';
+        return renderAdminPortal();
+      }
+      const hasTotp = Boolean(pendingDev.totpSecret);
       return `
         <div class="ob-wrap">
           <div class="ob-topbar">
             <button type="button" class="ob-back-btn" onclick="SiyanatiApp.openAdminLogin()">→ رجوع</button>
-            <span class="ob-version-tag">التحقق الثنائي (Email OTP)</span>
+            <span class="ob-version-tag">${hasTotp ? '🔐 Google Authenticator 2FA' : '🛡️ التحقق الذكي للجلسة'}</span>
           </div>
-          <div class="ob-card">
-            <h2>أدخل كود التحقق المرسل للإيميل</h2>
-            <p class="muted-note">تم إرسال كود أمان من 6 أرقام إلى <strong dir="ltr">${esc(ad.pendingEmail)}</strong> (صالح لمدة 5 دقائق).</p>
-            <div class="ob-demo-sms">
-              📧 محاكاة صندوق الوارد (الوضع المحلي):<br>
-              كود التحقق لـ م. محمود: <strong dir="ltr" style="font-size:16px;letter-spacing:3px">${esc(ad.generatedOtp)}</strong><br>
-              <span style="font-size:10.5px;opacity:0.85">(عند ربط Firebase/EmailJS سيصلك هذا الكود مباشرة على بريدك الحقيقي)</span>
+          <div class="ob-card dev-auth-card">
+            <div class="admin-shield-head">
+              <div class="admin-shield-icon">${hasTotp ? '📱' : '🛡️'}</div>
+              <h2>مرحباً، ${esc(pendingDev.name)}</h2>
+              <p class="muted-note">
+                ${hasTotp
+                  ? 'أدخل رمز التحقق المكوّن من 6 أرقام من تطبيق <strong>Google Authenticator</strong> المرتبط بحسابك.'
+                  : 'أكمل خطوة التحقق الأمني لتأكيد الجلسة البشرية (يُوصى بتفعيل Google Authenticator من قسم الصلاحيات والتحكم).'}
+              </p>
             </div>
-            <form onsubmit="SiyanatiApp.adminVerifyOtp(event)">
-              <div class="field">
-                <label>كود OTP (6 أرقام)</label>
-                <input type="text" name="otp" required maxlength="6" dir="ltr" class="ob-otp-input" value="${esc(ad.generatedOtp)}">
-              </div>
-              <button type="submit" class="btn btn-primary btn-lg btn-block">🔓 فتح لوحة جميع عملاء التطبيق</button>
+            <form onsubmit="SiyanatiApp.adminVerifySecondFactor(event)" autocomplete="off">
+              ${hasTotp ? `
+                <div class="field">
+                  <label>رمز Authenticator (6 أرقام)</label>
+                  <input type="text" name="code" required maxlength="6" inputmode="numeric" dir="ltr" class="ob-otp-input" placeholder="000000" autofocus>
+                </div>
+              ` : `
+                <div class="dev-challenge-box">
+                  <span>تأكيد أمني — ما ناتج العملية التالية؟</span>
+                  <strong dir="ltr">${ad.challengeA} + ${ad.challengeB} = ?</strong>
+                </div>
+                <div class="field">
+                  <label>أدخل الناتج الصحيح *</label>
+                  <input type="text" name="code" required inputmode="numeric" dir="ltr" class="ob-otp-input" placeholder="الناتج" autofocus>
+                </div>
+              `}
+              <button type="submit" class="btn btn-primary btn-lg btn-block">🔓 فتح لوحة تحكم المطورين</button>
             </form>
           </div>
         </div>
       `;
     }
 
-    // Admin Dashboard
+    // ---------- STEP 3: 4-SECTION DEVELOPER DASHBOARD ----------
+    const activeDev = getActiveDeveloper();
+    if (!activeDev || !activeDev.active) {
+      ad.view = 'login';
+      ad.activeDevId = '';
+      return renderAdminPortal();
+    }
+    const isPrimary = DB.isPrimaryDeveloper(activeDev);
+    const perms = isPrimary
+      ? { shops: true, customers: true, permissions: true, ads: true }
+      : Object.assign({ shops: true, customers: true, ads: true, permissions: false }, activeDev.permissions || {});
+
     const shops = store.shops || [];
-    const paidCount = shops.filter((s) => s.status === 'active' && s.plan !== 'free').length;
-    const trialCount = shops.filter((s) => s.status === 'trial').length;
-    const freeCount = shops.filter((s) => s.status === 'free' || s.plan === 'free').length;
-    const mrr = shops.reduce((sum, s) => {
-      if (s.status !== 'active' || s.plan === 'free') return sum;
-      const pl = DB.PLANS_CATALOG[s.plan];
-      if (!pl) return sum;
-      return sum + (s.billingCycle === 'yearly' ? Math.round(pl.yearlyPrice / 12) : pl.monthlyPrice);
-    }, 0);
+    const customers = buildDeveloperCustomersList(store);
+    const allAds = DB.getAds();
+    const pendingAdsCount = allAds.filter((a) => a.status === 'pending').length;
+    const devs = store.developers || [];
 
-    const q = ad.search.trim().toLowerCase();
-    const filtered = shops.filter((s) => {
-      if (ad.filter !== 'all' && s.status !== ad.filter) return false;
-      if (q) {
-        const hay = `${s.shopName} ${s.ownerName} ${s.phone} ${s.city}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    // Ensure selected subTab is allowed
+    const allowedTabs = [];
+    if (perms.shops) allowedTabs.push('shops');
+    if (perms.customers) allowedTabs.push('customers');
+    allowedTabs.push('permissions'); // Non-primary sees read-only + own 2FA
+    if (perms.ads) allowedTabs.push('ads');
+    if (!allowedTabs.includes(ad.subTab)) ad.subTab = allowedTabs[0] || 'permissions';
 
-    const statusBadgeMap = {
-      active: { label: 'مشترك مدفوع', color: '#4ADE9B', bg: 'rgba(74, 222, 155, 0.14)' },
-      trial: { label: 'تجربة 3 أيام', color: '#93A8F4', bg: 'rgba(147, 168, 244, 0.14)' },
-      free: { label: 'مجاني', color: '#94A3B8', bg: 'rgba(148, 163, 184, 0.14)' },
-      expired: { label: 'منتهي', color: '#E9C46A', bg: 'rgba(233, 196, 106, 0.14)' },
-      suspended: { label: 'موقوف', color: '#F07B7B', bg: 'rgba(240, 123, 123, 0.14)' }
-    };
-
-    return `
-      <div class="ob-wrap">
+    const topShell = `
+      <div class="ob-wrap dev-console-wrap">
         <div class="ob-topbar">
-          <div class="admin-owner-pill">🛡️ ${esc(store.adminName)} — المالك والمطور</div>
-          <button type="button" class="ob-back-btn" onclick="SiyanatiApp.closeAdmin()">تسجيل خروج</button>
+          <div class="admin-owner-pill ${isPrimary ? 'primary-dev' : ''}">
+            ${isPrimary ? '👑' : '🛡️'} ${esc(activeDev.name)} — ${isPrimary ? 'المطور الرئيسي' : 'مطور مشارك'}
+          </div>
+          <button type="button" class="ob-back-btn" onclick="SiyanatiApp.closeAdmin()">🔒 خروج آمن</button>
         </div>
 
-        <div class="page-head">
-          <h2>لوحة إدارة عملاء التطبيق</h2>
-          <div class="period-tabs">
-            <button class="period-btn ${ad.subTab === 'shops' ? 'active' : ''}" onclick="SiyanatiApp.adminSetSubTab('shops')">العملاء (${shops.length})</button>
-            <button class="period-btn ${ad.subTab === 'security' ? 'active' : ''}" onclick="SiyanatiApp.adminSetSubTab('security')">إعدادات حسابي</button>
+        <div class="dev-console-banner">
+          <div>
+            <h2>لوحة المراقبة والتحكم المركزية — صيانتي</h2>
+            <div class="exp-meta" dir="ltr">${esc(activeDev.email)} • ${activeDev.totpSecret ? '🔐 2FA مفعّل' : '⚠️ يُنصح بتفعيل 2FA'} • قفل تلقائي بعد 30 د خمول</div>
           </div>
         </div>
 
-        ${ad.subTab === 'security' ? `
-          <div class="card-block">
-            <div class="section-title">بيانات دخول المطور (م. محمود)</div>
-            <p class="muted-note">غيّر البريد الإلكتروني وكلمة المرور اللي بتدخل بيهم للوحة إدارة عملاء البرنامج.</p>
-            <form onsubmit="SiyanatiApp.adminSaveCredentials(event)">
-              <div class="field">
-                <label>الاسم</label>
-                <input type="text" name="adminName" required value="${esc(store.adminName)}">
-              </div>
-              <div class="field">
-                <label>البريد الإلكتروني لاستقبال OTP *</label>
-                <input type="text" name="adminEmail" required dir="ltr" value="${esc(store.adminEmail)}">
-              </div>
-              <div class="field">
-                <label>كلمة المرور الخاصة بك *</label>
-                <input type="text" name="adminPassword" required dir="ltr" value="${esc(store.adminPassword)}">
-              </div>
-              <button type="submit" class="btn btn-primary btn-block">💾 حفظ بيانات المطور</button>
-            </form>
-          </div>
+        <div class="dev-sections-grid">
+          ${perms.shops ? `
+            <button type="button" class="dev-sec-tab ${ad.subTab === 'shops' ? 'active' : ''}" onclick="SiyanatiApp.adminSetSubTab('shops')">
+              <span class="dev-sec-ico">🏪</span>
+              <span class="dev-sec-title">1. المحلات</span>
+              <span class="dev-sec-count">${shops.length}</span>
+            </button>
+          ` : ''}
+          ${perms.customers ? `
+            <button type="button" class="dev-sec-tab ${ad.subTab === 'customers' ? 'active' : ''}" onclick="SiyanatiApp.adminSetSubTab('customers')">
+              <span class="dev-sec-ico">👥</span>
+              <span class="dev-sec-title">2. العملاء العاديين</span>
+              <span class="dev-sec-count">${customers.length}</span>
+            </button>
+          ` : ''}
+          <button type="button" class="dev-sec-tab ${ad.subTab === 'permissions' ? 'active' : ''}" onclick="SiyanatiApp.adminSetSubTab('permissions')">
+            <span class="dev-sec-ico">🛡️</span>
+            <span class="dev-sec-title">3. الصلاحيات والتحكم</span>
+            <span class="dev-sec-count">${devs.length}/${DB.MAX_DEVELOPERS}</span>
+          </button>
+          ${perms.ads ? `
+            <button type="button" class="dev-sec-tab ${ad.subTab === 'ads' ? 'active' : ''}" onclick="SiyanatiApp.adminSetSubTab('ads')">
+              <span class="dev-sec-ico">📢</span>
+              <span class="dev-sec-title">4. الإعلانات الممولة</span>
+              <span class="dev-sec-count ${pendingAdsCount > 0 ? 'alert-count' : ''}">${pendingAdsCount > 0 ? pendingAdsCount + ' جديد' : allAds.length}</span>
+            </button>
+          ` : ''}
+        </div>
+    `;
 
-          <div class="card-block">
-            <div class="section-title">🔥 ربط قاعدة بيانات Firebase السحابية (مجانية مدى الحياة)</div>
-            <div class="sub-status-pill ${Cloud && Cloud.isConnected() ? 'active' : 'free'}">
-              ${Cloud && Cloud.isConnected()
-                ? `🟢 متصل فعلياً بـ Firebase (المشروع: ${esc((Cloud.getSavedConfig() || {}).projectId)})`
-                : '⚪ غير مربوط بسيرفر بعد — التطبيق شغال محلياً (Offline). الصق كود firebaseConfig بالأسفل لتفعيل المزامنة الحية بين المحلات والعملاء.'}
+    let sectionHtml = '';
+
+    // ===== SECTION 1: SHOPS (المحلات بكل حاجه فيها) =====
+    if (ad.subTab === 'shops' && perms.shops) {
+      const paidCount = shops.filter((s) => s.status === 'active' && s.plan !== 'free').length;
+      const trialCount = shops.filter((s) => s.status === 'trial').length;
+      const freeCount = shops.filter((s) => s.status === 'free' || s.plan === 'free').length;
+      const mrr = shops.reduce((sum, s) => {
+        if (s.status !== 'active' || s.plan === 'free') return sum;
+        const pl = DB.PLANS_CATALOG[s.plan];
+        if (!pl) return sum;
+        return sum + (s.billingCycle === 'yearly' ? Math.round(pl.yearlyPrice / 12) : pl.monthlyPrice);
+      }, 0);
+
+      const q = ad.search.trim().toLowerCase();
+      const filtered = shops.filter((s) => {
+        if (ad.filter !== 'all' && s.status !== ad.filter) return false;
+        if (q) {
+          const hay = `${s.shopName} ${s.shopCode || ''} ${s.ownerName} ${s.phone} ${s.city}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const statusBadgeMap = {
+        active: { label: 'مشترك مدفوع', color: '#4ADE9B', bg: 'rgba(74, 222, 155, 0.14)' },
+        trial: { label: 'تجربة 3 أيام', color: '#93A8F4', bg: 'rgba(147, 168, 244, 0.14)' },
+        free: { label: 'مجاني', color: '#94A3B8', bg: 'rgba(148, 163, 184, 0.14)' },
+        expired: { label: 'منتهي', color: '#E9C46A', bg: 'rgba(233, 196, 106, 0.14)' },
+        suspended: { label: 'موقوف', color: '#F07B7B', bg: 'rgba(240, 123, 123, 0.14)' }
+      };
+
+      sectionHtml = `
+        <div class="kpi-grid">
+          <div class="kpi-card kpi-teal"><div class="kpi-num">${shops.length}</div><div class="kpi-label">إجمالي المحلات المسجلة</div></div>
+          <div class="kpi-card kpi-green"><div class="kpi-num">${paidCount}</div><div class="kpi-label">اشتراكات مدفوعة نشطة</div></div>
+          <div class="kpi-card kpi-amber"><div class="kpi-num">${trialCount}</div><div class="kpi-label">في تجربة 3 أيام</div></div>
+          <div class="kpi-card kpi-slate"><div class="kpi-num">${mrr.toLocaleString('ar-EG')}</div><div class="kpi-label">دخل شهري متوقع</div></div>
+        </div>
+
+        <div class="search-bar-wrap">
+          <input type="search" id="admin-search-inp" class="search-input" placeholder="ابحث باسم المحل، الكود SH-، المالك، المدينة أو الموبايل..." value="${esc(ad.search)}" oninput="SiyanatiApp.adminSearch(this.value)">
+        </div>
+
+        <div class="filter-strip">
+          ${[
+            { id: 'all', label: `الكل (${shops.length})` },
+            { id: 'active', label: `مدفوع (${paidCount})` },
+            { id: 'trial', label: `تجربة (${trialCount})` },
+            { id: 'free', label: `مجاني (${freeCount})` },
+            { id: 'suspended', label: 'موقوف' }
+          ].map((f) => `<button class="filter-pill ${ad.filter === f.id ? 'active' : ''}" onclick="SiyanatiApp.adminSetFilter('${f.id}')">${f.label}</button>`).join('')}
+        </div>
+
+        <div class="ticket-list">
+          ${filtered.length === 0 ? `
+            <div class="empty-state">
+              <div class="empty-icon">🏪</div>
+              <h3>لا توجد محلات مسجلة مطابقة حالياً</h3>
+              <p>بمجرد تسجيل أي محل حقيقي في التطبيق أو مزامنته من السحابة، ستظهر كافة تفاصيله وباقته وإحصائياته هنا.</p>
             </div>
-            <form onsubmit="SiyanatiApp.adminSaveFirebaseConfig(event)">
-              <div class="field">
-                <label>الصق كود firebaseConfig (بصيغة JSON أو من Firebase Console)</label>
-                <textarea name="fbJson" rows="5" dir="ltr" placeholder='{"apiKey":"AIza...","authDomain":"...firebaseapp.com","projectId":"siyanati-app","appId":"1:..."}'>${esc(Cloud && Cloud.getSavedConfig() ? JSON.stringify(Cloud.getSavedConfig(), null, 2) : '')}</textarea>
+          ` : filtered.map((sh) => {
+            const sb = statusBadgeMap[sh.status] || statusBadgeMap.free;
+            const plInfo = DB.PLANS_CATALOG[sh.plan] || DB.PLANS_CATALOG.free;
+            const waPhone = Receipt.normalizePhone(sh.phone, '20');
+            return `
+              <div class="card-block admin-shop-card">
+                <div class="ticket-card-head">
+                  <div>
+                    <div class="ticket-model">${esc(sh.shopName)} <span class="brand-pro" dir="ltr">${esc(sh.shopCode || 'SH-1001')}</span> ${sh.isLocal ? '<span class="mini-pill ok">هذا الجهاز</span>' : ''}</div>
+                    <div class="ticket-sub">${esc(sh.ownerName || 'صاحب المحل')} • ${esc(sh.city || '—')} • <span dir="ltr">${esc(sh.phone || '—')}</span></div>
+                  </div>
+                  <span class="status-badge" style="color:${sb.color};background:${sb.bg}">${sb.label}</span>
+                </div>
+                <div class="ticket-meta-pills mt-10">
+                  <span class="mini-pill warn">${esc(plInfo.name)}</span>
+                  ${sh.plan !== 'free' ? `<span class="mini-pill">${sh.billingCycle === 'yearly' ? 'سنوي (+شهر مجاناً)' : 'شهري'}</span>` : ''}
+                  <span class="mini-pill">📱 ${sh.ticketsCount || 0} جهاز</span>
+                  <span class="mini-pill">⭐ ${(Number(sh.ratingAvg) || 0).toFixed(1)} (${sh.ratingCount || 0})</span>
+                  ${sh.forSaleCount != null ? `<span class="mini-pill sale-pill">🛍️ ${sh.forSaleCount} منتج للبيع</span>` : ''}
+                  ${sh.expiresAt ? `<span class="mini-pill">ينتهي: ${esc(Receipt.formatDateAr(sh.expiresAt))}</span>` : ''}
+                </div>
+                <div class="admin-shop-actions">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.adminUpdateShop('${esc(sh.id)}', 'shop', 'monthly', 'active')">تفعيل PRO شهري</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.adminUpdateShop('${esc(sh.id)}', 'center', 'yearly', 'active')">تفعيل ULTRA سنوي</button>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.adminUpdateShop('${esc(sh.id)}', 'free', 'monthly', 'free')">تحويل لمجاني</button>
+                  <button type="button" class="btn btn-danger-outline btn-sm" onclick="SiyanatiApp.adminUpdateShop('${esc(sh.id)}', '${esc(sh.plan)}', '${esc(sh.billingCycle)}', '${sh.status === 'suspended' ? 'active' : 'suspended'}')">${sh.status === 'suspended' ? 'فك الإيقاف' : 'إيقاف المحل'}</button>
+                  ${waPhone ? `<a class="btn btn-wa btn-sm" href="https://wa.me/${waPhone}?text=${encodeURIComponent('مرحباً ' + (sh.ownerName || sh.shopName) + '، معك فريق إدارة منصة صيانتي 👋')}" target="_blank" rel="noopener">واتساب</a>` : ''}
+                </div>
               </div>
-              <div class="btn-row">
-                <button type="submit" class="btn btn-primary">🔗 حفظ والاتصال بـ Firebase</button>
-                ${Cloud && Cloud.isConfigured() ? `<button type="button" class="btn btn-danger-outline" onclick="SiyanatiApp.adminDisconnectFirebase()">فصل الربط</button>` : ''}
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    // ===== SECTION 2: REGULAR CUSTOMERS (العملاء العاديين بكل حاجه فيها) =====
+    else if (ad.subTab === 'customers' && perms.customers) {
+      const cq = String(ad.custSearch || '').trim().toLowerCase();
+      const filteredCusts = customers.filter((c) => {
+        if (!cq) return true;
+        const hay = `${c.name} ${c.phone} ${c.tickets.map((t) => `${t.ticketNo} ${t.brandModel}`).join(' ')} ${c.orders.map((o) => o.productName).join(' ')}`.toLowerCase();
+        return hay.includes(cq);
+      });
+      const totalDevices = state.tickets.length;
+      const totalOrders = DB.getStoreOrders().length;
+      const totalDisputes = state.tickets.filter((t) => t.status === 'delivery_disputed').length;
+      const cur = (state.settings && state.settings.currency) || 'ج.م';
+
+      sectionHtml = `
+        <div class="kpi-grid">
+          <div class="kpi-card kpi-teal"><div class="kpi-num">${customers.length}</div><div class="kpi-label">إجمالي العملاء العاديين</div></div>
+          <div class="kpi-card kpi-green"><div class="kpi-num">${totalDevices}</div><div class="kpi-label">أجهزة صيانة مسجلة</div></div>
+          <div class="kpi-card kpi-amber"><div class="kpi-num">${totalOrders}</div><div class="kpi-label">طلبات شراء من المتاجر</div></div>
+          <div class="kpi-card kpi-slate"><div class="kpi-num">${totalDisputes}</div><div class="kpi-label">اعتراضات تسليم مفتوحة</div></div>
+        </div>
+
+        <div class="search-bar-wrap">
+          <input type="search" id="admin-cust-search" class="search-input" placeholder="ابحث باسم العميل، رقم الموبايل، رقم الإيصال، أو موديل الجهاز..." value="${esc(ad.custSearch)}" oninput="SiyanatiApp.adminCustSearch(this.value)">
+        </div>
+
+        <div class="ticket-list">
+          ${filteredCusts.length === 0 ? `
+            <div class="empty-state">
+              <div class="empty-icon">👥</div>
+              <h3>لا توجد بيانات عملاء مسجلة حالياً</h3>
+              <p>سيظهر هنا سجل كل عميل عادي (أجهزة الصيانة، طلبات الشراء من مخازن المحلات، التقييمات، وأي اعتراضات استلام).</p>
+            </div>
+          ` : filteredCusts.map((c) => {
+            const wa = Receipt.normalizePhone(c.phone, (state.settings && state.settings.countryCode) || '20');
+            return `
+              <div class="card-block admin-shop-card">
+                <div class="ticket-card-head">
+                  <div>
+                    <div class="ticket-model">👤 ${esc(c.name)} ${c.disputes > 0 ? '<span class="mini-pill danger">⚠️ اعتراض استلام</span>' : ''}</div>
+                    <div class="ticket-sub" dir="ltr">${esc(c.phone || 'بدون هاتف مسجل')}</div>
+                  </div>
+                  <div class="mini-pill ok">إجمالي تعاملات: ${esc(Receipt.formatMoney(c.totalSpent, cur))}</div>
+                </div>
+                <div class="ticket-meta-pills mt-10">
+                  <span class="mini-pill">🔧 أجهزة صيانة: ${c.tickets.length}</span>
+                  <span class="mini-pill">🛍️ طلبات متجر: ${c.orders.length}</span>
+                  <span class="mini-pill">⭐ تقييمات: ${c.reviews.length}</span>
+                </div>
+                ${c.tickets.length ? `
+                  <div class="dev-cust-sublist">
+                    ${c.tickets.slice(0, 4).map((t) => {
+                      const st = statusInfo(t.status);
+                      return `<div class="dev-cust-item"><span><strong dir="ltr">${esc(t.ticketNo)}</strong> — ${esc(t.brandModel)} (${esc(t.issue)})</span><span class="status-badge" style="color:${st.color};background:${st.bg}">${esc(st.label)}</span></div>`;
+                    }).join('')}
+                  </div>
+                ` : ''}
+                ${c.orders.length ? `
+                  <div class="dev-cust-sublist">
+                    ${c.orders.slice(0, 3).map((o) => `<div class="dev-cust-item"><span>🛍️ ${esc(o.productName)} × ${o.qty}</span><strong>${esc(Receipt.formatMoney(o.totalAmount, cur))}</strong></div>`).join('')}
+                  </div>
+                ` : ''}
+                ${c.phone ? `
+                  <div class="admin-shop-actions">
+                    <a class="btn btn-outline btn-sm" href="tel:${esc(c.phone)}">📞 اتصال</a>
+                    ${wa ? `<a class="btn btn-wa btn-sm" href="https://wa.me/${wa}" target="_blank" rel="noopener">💬 واتساب العميل</a>` : ''}
+                  </div>
+                ` : ''}
               </div>
-            </form>
-          </div>
-        ` : `
-          <div class="kpi-grid">
-            <div class="kpi-card kpi-teal">
-              <div class="kpi-num">${shops.length}</div>
-              <div class="kpi-label">إجمالي المحلات المسجلة</div>
-            </div>
-            <div class="kpi-card kpi-green">
-              <div class="kpi-num">${paidCount}</div>
-              <div class="kpi-label">اشتراكات مدفوعة نشطة</div>
-            </div>
-            <div class="kpi-card kpi-amber">
-              <div class="kpi-num">${trialCount}</div>
-              <div class="kpi-label">في تجربة 3 أيام مجانية</div>
-            </div>
-            <div class="kpi-card kpi-slate">
-              <div class="kpi-num">${mrr.toLocaleString('ar-EG')}</div>
-              <div class="kpi-label">دخل شهري متوقع (ج.م)</div>
-            </div>
-          </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
 
-          <div class="search-bar-wrap">
-            <input type="search" id="admin-search-inp" class="search-input" placeholder="ابحث باسم المحل، المالك، المدينة أو الموبايل..." value="${esc(ad.search)}" oninput="SiyanatiApp.adminSearch(this.value)">
-          </div>
+    // ===== SECTION 3: PERMISSIONS & CONTROL (5 DEVELOPERS + 2FA + AUDIT LOG + FIREBASE) =====
+    else if (ad.subTab === 'permissions') {
+      const editingDev = ad.editingDevId && ad.editingDevId !== 'new'
+        ? devs.find((d) => d.id === ad.editingDevId)
+        : null;
+      const totpTarget = ad.totpSetupDevId ? devs.find((d) => d.id === ad.totpSetupDevId) : null;
+      const totpQrSvg = (ad.totpSetupSecret && totpTarget && global.SiyanatiQR && Security)
+        ? global.SiyanatiQR.toSVG(Security.buildTotpUri(totpTarget.email, ad.totpSetupSecret), 170)
+        : '';
 
-          <div class="filter-strip">
-            ${[
-              { id: 'all', label: `الكل (${shops.length})` },
-              { id: 'active', label: `مدفوع (${paidCount})` },
-              { id: 'trial', label: `تجربة 3 أيام (${trialCount})` },
-              { id: 'free', label: `مجاني (${freeCount})` },
-              { id: 'suspended', label: 'موقوف' }
-            ].map((f) => `<button class="filter-pill ${ad.filter === f.id ? 'active' : ''}" onclick="SiyanatiApp.adminSetFilter('${f.id}')">${f.label}</button>`).join('')}
+      sectionHtml = `
+        <div class="card-block">
+          <div class="section-head-row">
+            <div class="section-title">👥 حسابات المطورين المعتمدة (${devs.length} من ${DB.MAX_DEVELOPERS})</div>
+            ${isPrimary && devs.length < DB.MAX_DEVELOPERS ? `<button type="button" class="btn btn-primary btn-sm" onclick="SiyanatiApp.adminOpenDevForm('new')">+ إضافة مطور جديد</button>` : ''}
           </div>
+          <p class="muted-note">
+            ${isPrimary
+              ? 'بصفتك <strong>المطور الرئيسي (د. محمود رأفت)</strong>، تملك الصلاحية الحصرية لإضافة وتعديل وإيقاف وحذف حسابات المطورين الأربعة الآخرين وتحديد صلاحيات كل مطور.'
+              : 'حساب المطور الرئيسي <strong>د. محمود رأفت</strong> محمي بالكامل ولا يمكن تعديله أو إيقافه. إدارة حسابات المطورين متاحة للمطور الرئيسي فقط.'}
+          </p>
 
-          <div class="ticket-list">
-            ${filtered.map((sh) => {
-              const sb = statusBadgeMap[sh.status] || statusBadgeMap.free;
-              const plInfo = DB.PLANS_CATALOG[sh.plan] || DB.PLANS_CATALOG.free;
-              const waPhone = Receipt.normalizePhone(sh.phone, '20');
-              return `
-                <div class="card-block admin-shop-card">
-                  <div class="ticket-card-head">
+          <div class="dev-slots-list">
+            ${[1, 2, 3, 4, 5].map((slotNum) => {
+              const d = slotNum === 1
+                ? devs.find((x) => x.isPrimary)
+                : devs.filter((x) => !x.isPrimary)[slotNum - 2];
+
+              if (!d) {
+                return `
+                  <div class="dev-slot-card empty-slot">
                     <div>
-                      <div class="ticket-model">${esc(sh.shopName)} <span class="brand-pro" dir="ltr">${esc(sh.shopCode || 'SH-1001')}</span> ${sh.isLocal ? '<span class="mini-pill ok">هذا الجهاز</span>' : ''}</div>
-                      <div class="ticket-sub">${esc(sh.ownerName)} • ${esc(sh.city)} • <span dir="ltr">${esc(sh.phone)}</span></div>
+                      <strong>الخانة #${slotNum} — فارغة</strong>
+                      <div class="exp-meta">متاحة لإضافة بريد إلكتروني لمطور مشارك</div>
                     </div>
-                    <span class="status-badge" style="color:${sb.color};background:${sb.bg}">${sb.label}</span>
+                    ${isPrimary ? `<button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.adminOpenDevForm('new')">+ تعيين مطور</button>` : '<span class="mini-pill">فارغة</span>'}
+                  </div>
+                `;
+              }
+
+              const isMe = d.id === activeDev.id;
+              return `
+                <div class="dev-slot-card ${d.isPrimary ? 'primary-slot' : ''} ${!d.active ? 'suspended-slot' : ''}">
+                  <div class="dev-slot-head">
+                    <div>
+                      <div class="ticket-model">
+                        ${d.isPrimary ? '👑' : '🛡️'} الخانة #${slotNum}: ${esc(d.name)}
+                        ${d.isPrimary ? '<span class="brand-ultra">المطور الرئيسي — محمي 🔒</span>' : ''}
+                        ${isMe ? '<span class="mini-pill ok">جلستك الحالية</span>' : ''}
+                        ${!d.active ? '<span class="mini-pill danger">موقوف</span>' : ''}
+                      </div>
+                      <div class="ticket-sub" dir="ltr">${esc(d.email)}</div>
+                      <div class="exp-meta">${esc(d.title || 'مطور مراقبة وإدارة')} ${d.lastLoginAt ? '• آخر دخول: ' + Receipt.formatDateTimeAr(d.lastLoginAt) : '• لم يسجل دخول بعد'}</div>
+                    </div>
+                    <span class="mini-pill ${d.totpSecret ? 'ok' : 'warn'}">${d.totpSecret ? '🔐 2FA مفعّل' : '2FA غير مفعّل'}</span>
                   </div>
                   <div class="ticket-meta-pills mt-10">
-                    <span class="mini-pill warn">${esc(plInfo.name)}</span>
-                    ${sh.plan !== 'free' ? `<span class="mini-pill">${sh.billingCycle === 'yearly' ? 'سنوي (+شهر مجاناً)' : 'شهري'}</span>` : ''}
-                    <span class="mini-pill">📱 ${sh.ticketsCount || 0} جهاز</span>
-                    ${sh.expiresAt ? `<span class="mini-pill">ينتهي: ${esc(Receipt.formatDateAr(sh.expiresAt))}</span>` : ''}
+                    ${d.isPrimary ? '<span class="mini-pill ok">✓ صلاحية كاملة + إدارة المطورين الخمسة</span>' : `
+                      <span class="mini-pill ${d.permissions.shops ? 'ok' : ''}">${d.permissions.shops ? '✓' : '✗'} المحلات</span>
+                      <span class="mini-pill ${d.permissions.customers ? 'ok' : ''}">${d.permissions.customers ? '✓' : '✗'} العملاء</span>
+                      <span class="mini-pill ${d.permissions.ads ? 'ok' : ''}">${d.permissions.ads ? '✓' : '✗'} الإعلانات</span>
+                      <span class="mini-pill">🔒 لا يمكنه تعديل حساب د. محمود</span>
+                    `}
                   </div>
                   <div class="admin-shop-actions">
-                    <button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.adminUpdateShop('${esc(sh.id)}', 'shop', 'monthly', 'active')">تفعيل شهري</button>
-                    <button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.adminUpdateShop('${esc(sh.id)}', 'center', 'yearly', 'active')">تفعيل سنوي</button>
-                    <button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.adminUpdateShop('${esc(sh.id)}', 'free', 'monthly', 'free')">تحويل لمجاني</button>
-                    <a class="btn btn-wa btn-sm" href="https://wa.me/${waPhone}?text=${encodeURIComponent('مرحباً ' + sh.ownerName + '، معك م. محمود من فريق صيانتي برو 👋')}" target="_blank" rel="noopener">واتساب</a>
+                    ${isPrimary && !d.isPrimary ? `
+                      <button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.adminOpenDevForm('${esc(d.id)}')">✏️ تعديل الصلاحيات</button>
+                      <button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.adminToggleDevActive('${esc(d.id)}')">${d.active ? '⏸️ إيقاف مؤقت' : '▶️ إعادة تفعيل'}</button>
+                      <button type="button" class="btn btn-danger-outline btn-sm" onclick="SiyanatiApp.adminDeleteDev('${esc(d.id)}')">🗑️ حذف</button>
+                    ` : ''}
+                    ${isPrimary && d.isPrimary ? `
+                      <button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.adminOpenDevForm('${esc(d.id)}')">🔑 تحديث كلمة مروري</button>
+                    ` : ''}
+                    ${isMe ? `
+                      ${d.totpSecret
+                        ? `<button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.adminDisableTotp('${esc(d.id)}')">إيقاف 2FA</button>`
+                        : `<button type="button" class="btn btn-primary btn-sm" onclick="SiyanatiApp.adminStartTotpSetup('${esc(d.id)}')">📱 تفعيل Google Authenticator</button>`}
+                    ` : ''}
                   </div>
                 </div>
               `;
             }).join('')}
           </div>
-        `}
-      </div>
-    `;
+
+          ${isPrimary && ad.editingDevId ? `
+            <div class="dev-edit-panel mt-10">
+              <div class="section-head-row">
+                <div class="section-title">${ad.editingDevId === 'new' ? '➕ إضافة مطور مشارك جديد' : (editingDev && editingDev.isPrimary ? '🔑 تحديث أمان حساب د. محمود رأفت' : '✏️ تعديل حساب وصلاحيات المطور')}</div>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.adminCloseDevForm()">إغلاق ✕</button>
+              </div>
+              <form onsubmit="SiyanatiApp.adminSaveDevSlot(event)" autocomplete="off">
+                <input type="hidden" name="devId" value="${esc(editingDev ? editingDev.id : '')}">
+                <div class="form-grid">
+                  <div class="field">
+                    <label>الاسم *</label>
+                    <input type="text" name="name" required placeholder="مثال: م. أحمد علي" value="${esc(editingDev ? editingDev.name : '')}">
+                  </div>
+                  <div class="field">
+                    <label>البريد الإلكتروني *</label>
+                    <input type="email" name="email" required dir="ltr" ${editingDev && editingDev.isPrimary ? 'readonly' : ''} placeholder="dev@example.com" value="${esc(editingDev ? editingDev.email : '')}">
+                  </div>
+                </div>
+                ${!(editingDev && editingDev.isPrimary) ? `
+                  <div class="field">
+                    <label>المسمى الوظيفي</label>
+                    <input type="text" name="title" placeholder="مثال: مراقب جودة وإعلانات" value="${esc(editingDev ? editingDev.title : 'مطور مراقبة وإدارة')}">
+                  </div>
+                ` : ''}
+                <div class="field">
+                  <label>${editingDev ? 'كلمة مرور جديدة (اتركها فارغة للإبقاء على الحالية)' : 'كلمة المرور * (6 أحرف على الأقل)'}</label>
+                  <input type="password" name="newPassword" ${editingDev ? '' : 'required'} minlength="6" dir="ltr" autocomplete="new-password" placeholder="••••••••">
+                </div>
+                ${!(editingDev && editingDev.isPrimary) ? `
+                  <div class="field">
+                    <label>الصلاحيات المسموحة لهذا المطور:</label>
+                    <div class="dev-perms-checks">
+                      <label class="dev-perm-chk"><input type="checkbox" name="perm_shops" ${!editingDev || editingDev.permissions.shops ? 'checked' : ''}><span>🏪 مراقبة وإدارة المحلات</span></label>
+                      <label class="dev-perm-chk"><input type="checkbox" name="perm_customers" ${!editingDev || editingDev.permissions.customers ? 'checked' : ''}><span>👥 متابعة العملاء العاديين</span></label>
+                      <label class="dev-perm-chk"><input type="checkbox" name="perm_ads" ${!editingDev || editingDev.permissions.ads ? 'checked' : ''}><span>📢 مراجعة وقبول/رفض الإعلانات</span></label>
+                    </div>
+                    <div class="exp-meta">ملاحظة أمنية: صلاحية إضافة/تعديل المطورين أو المساس بحساب د. محمود رأفت محجوبة دائماً عن المطورين المشاركين.</div>
+                  </div>
+                ` : ''}
+                <button type="submit" class="btn btn-primary btn-block">💾 حفظ حساب المطور</button>
+              </form>
+            </div>
+          ` : ''}
+        </div>
+
+        ${ad.totpSetupSecret && totpTarget ? `
+          <div class="card-block dev-totp-box">
+            <div class="section-head-row">
+              <div class="section-title">📱 ربط Google Authenticator لحساب ${esc(totpTarget.email)}</div>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.adminCancelTotpSetup()">إلغاء ✕</button>
+            </div>
+            <p class="muted-note">امسح كود الـ QR التالي بتطبيق Google Authenticator أو Authy، ثم أدخل الرمز المكوّن من 6 أرقام لتأكيد التفعيل:</p>
+            <div class="totp-qr-wrap">
+              <div class="totp-qr-svg">${totpQrSvg}</div>
+              <div class="totp-secret-text">
+                <span>المفتاح اليدوي (Base32):</span>
+                <strong dir="ltr">${esc(ad.totpSetupSecret)}</strong>
+                <button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.copyText('${esc(ad.totpSetupSecret)}')">نسخ المفتاح 📋</button>
+              </div>
+            </div>
+            <form class="comm-pct-row mt-10" onsubmit="SiyanatiApp.adminConfirmTotpSetup(event)">
+              <input type="text" name="totpCode" required maxlength="6" inputmode="numeric" dir="ltr" class="search-input" placeholder="أدخل رمز 6 أرقام">
+              <button type="submit" class="btn btn-primary">تأكيد وتفعيل 2FA ✅</button>
+            </form>
+          </div>
+        ` : ''}
+
+        <div class="card-block">
+          <div class="section-title">🔥 ربط قاعدة بيانات Firebase السحابية</div>
+          <div class="sub-status-pill ${Cloud && Cloud.isConnected() ? 'active' : 'free'}">
+            ${Cloud && Cloud.isConnected()
+              ? `🟢 متصل فعلياً بـ Firebase (المشروع: ${esc((Cloud.getSavedConfig() || {}).projectId)})`
+              : '⚪ الوضع المحلي (Offline) — الصق كود firebaseConfig لتفعيل المزامنة السحابية الحية.'}
+          </div>
+          ${isPrimary ? `
+            <form onsubmit="SiyanatiApp.adminSaveFirebaseConfig(event)">
+              <div class="field">
+                <label>إعدادات firebaseConfig (JSON)</label>
+                <textarea name="fbJson" rows="4" dir="ltr" placeholder='{"apiKey":"AIza...","projectId":"..."}'>${esc(Cloud && Cloud.getSavedConfig() ? JSON.stringify(Cloud.getSavedConfig(), null, 2) : '')}</textarea>
+              </div>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary btn-sm">🔗 حفظ والاتصال</button>
+                ${Cloud && Cloud.isConfigured() ? `<button type="button" class="btn btn-danger-outline btn-sm" onclick="SiyanatiApp.adminDisconnectFirebase()">فصل الربط</button>` : ''}
+              </div>
+            </form>
+          ` : ''}
+        </div>
+
+        <div class="card-block">
+          <div class="section-title">📜 سجل الأمان والمراقبة (آخر ${(store.auditLog || []).slice(0, 20).length} حدث)</div>
+          <div class="audit-log-list">
+            ${(store.auditLog || []).length === 0
+              ? '<div class="exp-meta">لا توجد أحداث مسجلة بعد.</div>'
+              : (store.auditLog || []).slice(0, 20).map((lg) => `
+                <div class="audit-log-item type-${esc(lg.type || 'info')}">
+                  <div>
+                    <strong>${esc(lg.summary)}</strong>
+                    <div class="exp-meta" dir="ltr">${esc(lg.actorName ? lg.actorName + ' (' + lg.actorEmail + ')' : lg.actorEmail)}</div>
+                  </div>
+                  <span class="exp-meta">${esc(Receipt.formatDateTimeAr(lg.at))}</span>
+                </div>
+              `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // ===== SECTION 4: SPONSORED AD REQUESTS (طلبات الإعلانات الممولة) =====
+    else if (ad.subTab === 'ads' && perms.ads) {
+      const approvedAds = allAds.filter((a) => a.status === 'approved');
+      const rejectedAds = allAds.filter((a) => a.status === 'rejected');
+      const totalImps = allAds.reduce((s, a) => s + (Number(a.impressions) || 0), 0);
+      const totalClicks = allAds.reduce((s, a) => s + (Number(a.clicks) || 0), 0);
+      const filteredAds = allAds.filter((a) => ad.adFilter === 'all' ? true : a.status === ad.adFilter);
+
+      const stMap = {
+        pending: { label: '⏳ بانتظار الموافقة', color: '#E9C46A', bg: 'rgba(233,196,106,0.16)' },
+        approved: { label: '✅ منشور الآن', color: '#4ADE9B', bg: 'rgba(74,222,155,0.16)' },
+        rejected: { label: '❌ مرفوض', color: '#F07B7B', bg: 'rgba(240,123,123,0.16)' },
+        paused: { label: '⏸️ متوقف', color: '#94A3B8', bg: 'rgba(148,163,184,0.16)' }
+      };
+
+      sectionHtml = `
+        <div class="kpi-grid">
+          <div class="kpi-card kpi-amber"><div class="kpi-num">${pendingAdsCount}</div><div class="kpi-label">طلبات بانتظار المراجعة (مهلة ساعة)</div></div>
+          <div class="kpi-card kpi-green"><div class="kpi-num">${approvedAds.length}</div><div class="kpi-label">إعلانات نشطة حالياً</div></div>
+          <div class="kpi-card kpi-teal"><div class="kpi-num">${totalImps.toLocaleString('ar-EG')}</div><div class="kpi-label">إجمالي المشاهدات</div></div>
+          <div class="kpi-card kpi-slate"><div class="kpi-num">${totalClicks.toLocaleString('ar-EG')}</div><div class="kpi-label">إجمالي النقرات</div></div>
+        </div>
+
+        <div class="filter-strip">
+          ${[
+            { id: 'pending', label: `⏳ بانتظار الموافقة (${pendingAdsCount})` },
+            { id: 'approved', label: `✅ منشور (${approvedAds.length})` },
+            { id: 'rejected', label: `❌ مرفوض (${rejectedAds.length})` },
+            { id: 'paused', label: '⏸️ متوقف' },
+            { id: 'all', label: `الكل (${allAds.length})` }
+          ].map((f) => `<button class="filter-pill ${ad.adFilter === f.id ? 'active' : ''}" onclick="SiyanatiApp.adminSetAdFilter('${f.id}')">${f.label}</button>`).join('')}
+        </div>
+
+        <div class="ticket-list">
+          ${filteredAds.length === 0 ? `
+            <div class="empty-state">
+              <div class="empty-icon">📢</div>
+              <h3>لا توجد طلبات إعلانات في هذا القسم حالياً</h3>
+              <p>أي إعلان ممول يُرسل من بوابة «أعلن معنا» يظهر هنا فوراً بكامل بياناته وإيصال السداد لقبوله أو رفضه خلال ساعة.</p>
+            </div>
+          ` : filteredAds.map((item) => {
+            const sb = stMap[item.status] || stMap.pending;
+            const pkg = DB.getAdPackage(item.packageId);
+            const ctaDef = DB.AD_CTA_TYPES.find((c) => c.id === item.ctaType) || DB.AD_CTA_TYPES[0];
+            const audDef = DB.AD_AUDIENCES.find((u) => u.id === item.targetAudience) || DB.AD_AUDIENCES[0];
+            const sla = item.status === 'pending' ? formatSlaElapsedAr(item.createdAt) : null;
+            const wa = Receipt.normalizePhone(item.advertiserPhone, '20');
+            return `
+              <div class="card-block admin-ad-card">
+                <div class="ticket-card-head">
+                  <div>
+                    <div class="ticket-model">${esc(item.title)} <span class="brand-pro" dir="ltr">${esc(item.adCode)}</span></div>
+                    <div class="ticket-sub">المعلن: <strong>${esc(item.advertiserName)}</strong> • <span dir="ltr">${esc(item.advertiserPhone)}</span> ${item.advertiserEmail ? '• <span dir="ltr">' + esc(item.advertiserEmail) + '</span>' : ''}</div>
+                  </div>
+                  <span class="status-badge" style="color:${sb.color};background:${sb.bg}">${sb.label}</span>
+                </div>
+
+                ${sla ? `<div class="ad-sla-chip ${sla.overdue ? 'warn' : ''}">⏱️ ${esc(sla.text)}</div>` : ''}
+
+                <div class="detail-box mt-10">
+                  <div class="detail-row"><span>الباقة والقيمة:</span><strong>${esc(pkg.name)} (${item.durationDays || pkg.durationDays} يوم) — ${esc(Receipt.formatMoney(item.price, item.currency))}</strong></div>
+                  <div class="detail-row"><span>نص الإعلان:</span><span>${esc(item.description)}</span></div>
+                  <div class="detail-row"><span>الإجراء (CTA):</span><strong>${esc(ctaDef.label)} ← <span dir="ltr">${esc(item.ctaValue)}</span></strong></div>
+                  <div class="detail-row"><span>الاستهداف:</span><span>الدولة: ${item.targetCountry === 'ALL' ? 'كل الدول' : esc(item.targetCountry)} • ${esc(audDef.label)}</span></div>
+                  <div class="detail-row"><span>بيانات السداد:</span><strong>${esc(item.paymentMethod || '—')} • مرجع: <span dir="ltr">${esc(item.paymentRef || '—')}</span></strong></div>
+                  <div class="detail-row"><span>تاريخ التقديم:</span><span>${esc(Receipt.formatDateTimeAr(item.createdAt))}</span></div>
+                  ${item.status === 'approved' ? `<div class="detail-row"><span>الأداء والانتهاء:</span><strong>👁️ ${Number(item.impressions) || 0} مشاهدة • 👆 ${Number(item.clicks) || 0} نقرة • ينتهي ${esc(Receipt.formatDateAr(item.expiresAt))}</strong></div>` : ''}
+                  ${item.reviewNote ? `<div class="detail-row"><span>قرار المراجعة:</span><span>${esc(item.reviewNote)} ${item.reviewedBy ? '(' + esc(item.reviewedBy) + ')' : ''}</span></div>` : ''}
+                </div>
+
+                ${(item.image || item.receiptImage) ? `
+                  <div class="ad-media-review-row mt-10">
+                    ${item.image ? `<div class="ad-review-img-box"><span>صورة الإعلان</span><img src="${item.image}" alt="صورة الإعلان"></div>` : ''}
+                    ${item.receiptImage ? `<div class="ad-review-img-box"><span>إيصال التحويل</span><img src="${item.receiptImage}" alt="إيصال التحويل"></div>` : ''}
+                  </div>
+                ` : ''}
+
+                <div class="admin-shop-actions">
+                  ${item.status !== 'approved' ? `<button type="button" class="btn btn-primary btn-sm" onclick="SiyanatiApp.adminApproveAd('${esc(item.id)}')">✅ قبول ونشر الإعلان</button>` : ''}
+                  ${item.status === 'approved' ? `<button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.adminPauseAd('${esc(item.id)}')">⏸️ إيقاف مؤقت</button>` : ''}
+                  ${item.status !== 'rejected' ? `<button type="button" class="btn btn-danger-outline btn-sm" onclick="SiyanatiApp.adminRejectAd('${esc(item.id)}')">❌ رفض الإعلان</button>` : ''}
+                  ${wa ? `<a class="btn btn-wa btn-sm" href="https://wa.me/${wa}?text=${encodeURIComponent(item.status === 'approved' ? `مرحباً ${item.advertiserName}، يسعدنا إبلاغكم بقبول ونشر إعلانكم الممول (${item.adCode}) على منصة صيانتي ✅` : `مرحباً ${item.advertiserName}، بخصوص طلب إعلانكم الممول (${item.adCode}) على منصة صيانتي: ${item.reviewNote || 'قيد المراجعة'}`)}" target="_blank" rel="noopener">💬 واتساب المعلن</a>` : ''}
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.adminDeleteAd('${esc(item.id)}')">🗑️ حذف</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    return `${topShell}${sectionHtml}</div>`;
   }
 
-  // ==================== LAUNCH ONBOARDING & AUTH EXPERIENCE ====================
+  // ==================== LAUNCH ONBOARDING & 4-CARD WELCOME SCREEN ====================
   function renderOnboarding() {
     const ob = state.onboarding;
     const isDark = (document.documentElement.getAttribute('data-theme') || 'dark') === 'dark';
@@ -3376,7 +4264,7 @@
       <div class="ob-topbar">
         ${ob.step !== 'welcome'
           ? `<button type="button" class="ob-back-btn" onclick="SiyanatiApp.obBack()">→ رجوع</button>`
-          : `<select class="ob-country-select" onchange="SiyanatiApp.changeShopCountry(this.value)" title="تغيير الدولة تلقائياً لتجربة عملة وأسعار كل دولة">
+          : `<select class="ob-country-select" onchange="SiyanatiApp.changeShopCountry(this.value)" title="تحديد الدولة والعملة">
               ${Object.values(DB.COUNTRY_PROFILES).map((cp) => `<option value="${cp.code}" ${activeProf.code === cp.code ? 'selected' : ''}>${cp.flag} ${cp.name} (${cp.currency})</option>`).join('')}
             </select>`}
         <button type="button" class="icon-pill" onclick="SiyanatiApp.toggleTheme()" title="تبديل المظهر">${isDark ? '☀️' : '🌙'}</button>
@@ -3388,18 +4276,18 @@
         <div class="ob-wrap">
           ${topBar}
           <div class="ob-hero">
-            <img src="./assets/icon.svg" alt="صيانتي" class="ob-logo">
+            <img src="./assets/icon.svg" alt="صيانتي" class="ob-logo" onclick="SiyanatiApp.onBrandLogoTap()" title="صيانتي">
             <div class="ob-brand">صيانتي</div>
             <h1>نظام إدارة مراكز الصيانة ومتابعة الأجهزة لحظياً</h1>
-            <p>اختر صفتك للبدء — كما تظهر تماماً للمستخدمين بعد التحميل من Google Play و App Store</p>
+            <p>اختر صفتك للبدء في استخدام منصة صيانتي</p>
           </div>
 
-          <div class="ob-roles">
+          <div class="ob-roles ob-roles-4">
             <button type="button" class="ob-role-card primary-role" onclick="SiyanatiApp.obStartShop()">
               <div class="ob-role-icon">🏪</div>
               <div class="ob-role-body">
                 <strong>أنا صاحب محل / مركز صيانة</strong>
-                <span>تسجيل محل جديد، إصدار إيصالات، حساب صافي الربح، وإدارة الفنيين</span>
+                <span>تسجيل محلك، إدارة المخزن والبيع، إصدار الإيصالات، حساب صافي الربح، وإدارة الفنيين</span>
               </div>
               <span class="ob-arrow">←</span>
             </button>
@@ -3408,7 +4296,7 @@
               <div class="ob-role-icon">🔧</div>
               <div class="ob-role-body">
                 <strong>أنا فني صيانة</strong>
-                <span>الدخول بكود المحل لاستلام الأجهزة وتحديث حالتها والوقت المتبقي</span>
+                <span>الدخول بكود المحل لاستلام الأجهزة وفحصها وتحديث حالتها والوقت المتبقي</span>
               </div>
               <span class="ob-arrow">←</span>
             </button>
@@ -3416,8 +4304,17 @@
             <button type="button" class="ob-role-card" onclick="SiyanatiApp.obEnterAsCustomer()">
               <div class="ob-role-icon">⏱️</div>
               <div class="ob-role-body">
-                <strong>أنا عميل — أتابع جهازي</strong>
-                <span>معرفة الوقت المتبقي للاستلام بالثانية والموافقة الإلكترونية على السعر</span>
+                <strong>أنا عميل — أتابع جهازي وأتصفح المحلات</strong>
+                <span>اختيار المحل المناسب للشراء من متجره أو متابعة الصيانة بالعدّاد المباشر</span>
+              </div>
+              <span class="ob-arrow">←</span>
+            </button>
+
+            <button type="button" class="ob-role-card ad-role-card" onclick="SiyanatiApp.openAdPortal(true)">
+              <div class="ob-role-icon">📢</div>
+              <div class="ob-role-body">
+                <strong>أعلن معنا — إنشاء إعلان ممول</strong>
+                <span>روّج لنشاطك أو منتجاتك داخل التطبيق بباقات تلقائية واعتماد رسمي خلال ساعة بحد أقصى</span>
               </div>
               <span class="ob-arrow">←</span>
             </button>
@@ -3425,12 +4322,15 @@
 
           <div class="ob-highlights">
             <span>✓ يعمل بدون إنترنت</span>
-            <span>✓ إيصال حراري وواتساب</span>
+            <span>✓ متجر ومخزن متكامل</span>
+            <span>✓ استلام وتسليم موثّق</span>
             <span>✓ عدّاد مباشر للعميل</span>
           </div>
 
-          <button type="button" class="ob-skip-link" onclick="SiyanatiApp.obSkipToDemo()">تخطي التسجيل والدخول مباشرة للتجربة</button>
-          <button type="button" class="ob-admin-link" onclick="SiyanatiApp.openAdminLogin()">🛡️ دخول المطور والمالك (م. محمود)</button>
+          <div class="ob-discreet-footer">
+            <span>منصة صيانتي © 2026</span>
+            <button type="button" class="ob-dev-stealth-btn" onclick="SiyanatiApp.openAdminLogin()" title="بوابة الإدارة" aria-label="بوابة الإدارة">🔐</button>
+          </div>
         </div>
       `;
     }
@@ -3446,44 +4346,19 @@
           </div>
           <div class="ob-card">
             <h2>إنشاء حساب مركز الصيانة</h2>
-            <p class="muted-note">أدخل رقم موبايل المحل (واتساب) — سنرسل لك كود تحقق سريع لتفعيل حسابك.</p>
+            <p class="muted-note">اختر دولتك وأدخل رقم موبايل المحل (واتساب) للتواصل مع عملائك وطباعته على الإيصالات.</p>
             <form onsubmit="SiyanatiApp.obSubmitPhone(event)">
               <div class="field">
-                <label>الدولة والعملة (تم تحديدها تلقائياً حسب موقعك)</label>
+                <label>الدولة والعملة</label>
                 <select name="countryPreset" onchange="SiyanatiApp.obSelectCountry(this.value)">
                   ${Object.values(DB.COUNTRY_PROFILES).map((cp) => `<option value="${cp.code}" ${(ob.countryIso || 'EG') === cp.code ? 'selected' : ''}>${cp.flag} ${cp.name} (${cp.dial ? '+' + cp.dial + ' — ' : ''}${cp.currency})</option>`).join('')}
                 </select>
               </div>
               <div class="field">
-                <label>رقم الموبايل *</label>
-                <input type="tel" name="phone" required dir="ltr" placeholder="01012345678" value="${esc(ob.phone)}">
+                <label>رقم الموبايل / واتساب المحل *</label>
+                <input type="tel" name="phone" required dir="ltr" placeholder="أدخل رقم الموبايل" value="${esc(ob.phone)}">
               </div>
-              <button type="submit" class="btn btn-primary btn-lg btn-block">إرسال كود التحقق (SMS)</button>
-            </form>
-          </div>
-        </div>
-      `;
-    }
-
-    if (ob.step === 'shop_otp') {
-      return `
-        <div class="ob-wrap">
-          ${topBar}
-          <div class="ob-step-indicator">
-            <span class="active">1. الحساب</span>
-            <span>2. بيانات المحل</span>
-            <span>3. الباقة</span>
-          </div>
-          <div class="ob-card">
-            <h2>أدخل كود التحقق</h2>
-            <p class="muted-note">تم إرسال كود مكون من 4 أرقام إلى الرقم <strong dir="ltr">${esc(ob.phone)}</strong></p>
-            <div class="ob-demo-sms">📩 رسالة محاكاة للتجربة — كود التحقق الخاص بك هو: <strong dir="ltr">${esc(ob.generatedOtp)}</strong></div>
-            <form onsubmit="SiyanatiApp.obVerifyOtp(event)">
-              <div class="field">
-                <label>كود التحقق (4 أرقام)</label>
-                <input type="text" name="otp" required maxlength="4" dir="ltr" class="ob-otp-input" placeholder="4829" value="${esc(ob.generatedOtp)}">
-              </div>
-              <button type="submit" class="btn btn-primary btn-lg btn-block">تأكيد الرقم والمتابعة ←</button>
+              <button type="submit" class="btn btn-primary btn-lg btn-block">التالي: بيانات المحل ←</button>
             </form>
           </div>
         </div>
@@ -3500,20 +4375,20 @@
             <span>3. الباقة</span>
           </div>
           <div class="ob-card">
-            <h2>جهّز بطاقة محلك في 20 ثانية</h2>
-            <p class="muted-note">البيانات دي هتظهر تلقائياً على إيصال العميل وفي شاشة التتبع ورسائل واتساب.</p>
+            <h2>جهّز بطاقة محلك</h2>
+            <p class="muted-note">ستظهر هذه البيانات تلقائياً على إيصالات الصيانة، وفي دليل المحلات، ورسائل واتساب.</p>
             <form onsubmit="SiyanatiApp.obSubmitShopSetup(event)">
               <div class="field">
                 <label>اسم المحل أو المركز *</label>
-                <input type="text" name="shopName" required placeholder="مثال: مركز النور لصيانة الموبايل" value="${esc(ob.shopName || (state.settings ? state.settings.shopName : ''))}">
+                <input type="text" name="shopName" required placeholder="اكتب اسم محلك أو مركزك" value="${esc(ob.shopName || (state.settings ? state.settings.shopName : ''))}">
               </div>
               <div class="field">
-                <label>العنوان</label>
-                <input type="text" name="address" placeholder="مثال: شارع التحرير - الدور الأرضي" value="${esc(ob.address || (state.settings ? state.settings.address : ''))}">
+                <label>المنطقة والعنوان *</label>
+                <input type="text" name="address" required placeholder="المدينة - الحي - الشارع" value="${esc(ob.address || (state.settings ? state.settings.address : ''))}">
               </div>
               <div class="field">
-                <label>الرقم السري لصاحب المحل (لحماية شاشة الأرباح عن الفنيين)</label>
-                <input type="text" name="ownerPin" required dir="ltr" maxlength="8" value="${esc(ob.ownerPin || '1234')}">
+                <label>الرقم السري لصاحب المحل (لحماية الأرباح عن الفنيين) *</label>
+                <input type="password" name="ownerPin" required dir="ltr" minlength="4" maxlength="8" placeholder="4 إلى 8 أرقام" value="${esc(ob.ownerPin || '')}">
               </div>
               <button type="submit" class="btn btn-primary btn-lg btn-block">التالي: اختيار الباقة ←</button>
             </form>
@@ -3533,10 +4408,10 @@
           ? `0 ${cur} / للأبد`
           : `${pricing.monthly.toLocaleString('ar-EG')} ${cur} / شهر`;
         const desc = pid === 'free'
-          ? 'من 1 حتى 30 جهاز شهرياً • بدون بطاقة بنكية'
+          ? 'من 1 حتى 30 جهاز شهرياً • فرع واحد • مجاناً'
           : (pid === 'shop'
-            ? 'حتى 300 جهاز + مخزن (30 صنف) + عمولات (3 فنيين) + 3 أيام مجاناً'
-            : 'أجهزة غير محدودة (∞) + مخزن وعمولات غير محدودة (∞) + Excel + 3 أيام مجاناً');
+            ? 'حتى 300 جهاز + مخزن وبيع (30 صنف) + 3 فروع + عمولات (3 فنيين) + 3 أيام مجاناً'
+            : 'أجهزة غير محدودة (∞) + فروع ومخزن وعمولات غير محدودة (∞) + Excel + 3 أيام مجاناً');
         return { id: pid, name: pl.name, price, desc, popular: pl.popular };
       });
       return `
@@ -3549,7 +4424,7 @@
           </div>
           <div class="ob-card">
             <h2>اختر باقتك للبدء</h2>
-            <p class="muted-note">أي باقة مدفوعة بتديك <strong>3 أيام تجربة مجانية لأول مرة</strong>، وعند الاشتراك تختار بين الشهري أو السنوي (بشهر مجاناً 🎁).</p>
+            <p class="muted-note">أي باقة مدفوعة تمنحك <strong>3 أيام تجربة مجانية لأول مرة</strong>، وعند الاشتراك تختار بين الشهري أو السنوي (بشهر مجاناً 🎁).</p>
             <div class="ob-plan-list">
               ${plans.map((pl) => `
                 <button type="button" class="ob-plan-item ${ob.plan === pl.id ? 'selected' : ''}" onclick="SiyanatiApp.obSelectPlan('${pl.id}')">
@@ -3562,12 +4437,7 @@
               `).join('')}
             </div>
 
-            <label class="ob-demo-check">
-              <input type="checkbox" ${ob.keepDemo ? 'checked' : ''} onchange="SiyanatiApp.obToggleKeepDemo(this.checked)">
-              <span>فتح التطبيق بـ 5 أجهزة تجريبية جاهزة لتجربة كل الشاشات</span>
-            </label>
-
-            <button type="button" class="btn btn-primary btn-lg btn-block" onclick="SiyanatiApp.obFinishShop()">
+            <button type="button" class="btn btn-primary btn-lg btn-block mt-10" onclick="SiyanatiApp.obFinishShop()">
               ${ob.plan === 'free' ? '🚀 بدء التشغيل على الباقة المجانية' : '✨ تفعيل 3 أيام تجربة مجانية والبدء الآن'}
             </button>
           </div>
@@ -3576,25 +4446,24 @@
     }
 
     if (ob.step === 'tech_login') {
-      const techs = (state.settings && state.settings.technicians) || ['أحمد (فني هاردوير)', 'كريم (فني سوفتوير)'];
-      const curShopCode = (state.settings && state.settings.shopCode) || 'SH-1001';
+      const techs = (state.settings && Array.isArray(state.settings.technicians)) ? state.settings.technicians : [];
       return `
         <div class="ob-wrap">
           ${topBar}
           <div class="ob-card">
             <h2>دخول فني الصيانة 🔧</h2>
-            <p class="muted-note">أدخل كود المحل التسلسلي اللي استلمته من المدير. (في وضع الفني، شاشة الأرباح والموردين مخفية تماماً).</p>
-            <div class="ob-demo-sms">🔑 كود المحل الحالي للتجربة: <strong dir="ltr">${esc(curShopCode)}</strong></div>
+            <p class="muted-note">أدخل كود المحل التسلسلي الذي استلمته من مدير المحل واسمك للدخول لورشة الصيانة. (الأرباح والموردين مخفية تماماً عن الفني).</p>
             <form onsubmit="SiyanatiApp.obSubmitTech(event)">
               <div class="field">
                 <label>كود المحل *</label>
-                <input type="text" name="shopCode" required dir="ltr" value="${esc(curShopCode)}">
+                <input type="text" name="shopCode" required dir="ltr" placeholder="SH-1001">
               </div>
               <div class="field">
-                <label>اسم الفني</label>
-                <select name="techName">
-                  ${techs.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}
-                </select>
+                <label>اسم الفني *</label>
+                ${techs.length
+                  ? `<select name="techName">${techs.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select>`
+                  : `<input type="text" name="techName" required placeholder="اكتب اسمك">`
+                }
               </div>
               <button type="submit" class="btn btn-primary btn-lg btn-block">دخول لورشة الصيانة ←</button>
             </form>
@@ -3611,10 +4480,12 @@
     if (!main || !state.settings) return;
     if (state.admin.view !== 'closed') {
       main.innerHTML = renderAdminPortal();
+      renderSponsoredAdWidget();
       return;
     }
     if (state.onboarding.active) {
       main.innerHTML = renderOnboarding();
+      renderSponsoredAdWidget();
       return;
     }
     if (state.tab === 'home') main.innerHTML = renderHome();
@@ -3634,7 +4505,9 @@
     else if (state.tab === 'customers') main.innerHTML = renderCustomers();
     else if (state.tab === 'settings') main.innerHTML = renderSettings();
     else if (state.tab === 'portal') main.innerHTML = renderCustomerPortal();
+    else if (state.tab === 'ads') main.innerHTML = renderAdPortal();
     tickAllCountdowns();
+    renderSponsoredAdWidget();
   }
 
   // ==================== USER ACTIONS ====================
@@ -5207,14 +6080,6 @@
       render();
       showToast('✅ تم تأكيد استلام الجهاز بنجاح — شكراً لتعاملك معنا!', 'ok');
     },
-    async simulate24hAutoConfirm(id) {
-      const t = state.tickets.find((x) => x.id === id);
-      if (!t) return;
-      t.deliveryAutoConfirmAt = new Date(Date.now() - 1000).toISOString();
-      await DB.saveTicket(t);
-      await autoConfirmExpiredDeliveries();
-      showToast('✅ مرّت 24 ساعة بدون اعتراض — تم تأكيد التسليم واحتساب المكسب في الأرباح!', 'ok');
-    },
     selectBranch(branchId) {
       state.activeBranchId = branchId;
       render();
@@ -5365,11 +6230,14 @@
     switchRole(targetRole) {
       if (targetRole === state.role) return;
       if (targetRole === 'owner') {
-        const pin = prompt('أدخل الرقم السري لصاحب المحل (الافتراضي: 1234):');
-        if (pin === null) return;
-        if (pin !== String(state.settings.ownerPin || '1234')) {
-          showToast('الرقم السري غير صحيح', 'warn');
-          return;
+        const storedPin = String(state.settings.ownerPin || '').trim();
+        if (storedPin) {
+          const pin = prompt('أدخل الرقم السري لصاحب المحل:');
+          if (pin === null) return;
+          if (pin !== storedPin) {
+            showToast('الرقم السري غير صحيح', 'warn');
+            return;
+          }
         }
       }
       state.role = targetRole;
@@ -5504,19 +6372,216 @@
       render();
       showToast('تم الرجوع للباقة المجانية — جميع بياناتك محفوظة بالكامل', 'info');
     },
-    async simulateTrialExpiry() {
-      const updated = Object.assign({}, state.settings, {
-        subscriptionStatus: 'trial',
-        trialEndsAt: new Date(Date.now() - 60000).toISOString()
-      });
-      await DB.saveSettings(updated);
-      await refreshData();
-      updateHeaderAndNav();
-      render();
-      showToast('تمت محاكاة انتهاء الـ 3 أيام — شوف خيارات الاشتراك أو الرجوع للمجانية', 'warn');
+    copyText(text) {
+      const val = String(text || '');
+      if (!val) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).then(() => showToast('تم النسخ إلى الحافظة ✅', 'ok')).catch(() => {
+          prompt('انسخ النص التالي:', val);
+        });
+      } else {
+        prompt('انسخ النص التالي:', val);
+      }
     },
+    onBrandLogoTap() {
+      logoTapCount++;
+      clearTimeout(logoTapTimer);
+      if (logoTapCount >= 5) {
+        logoTapCount = 0;
+        actions.openAdminLogin();
+        return;
+      }
+      logoTapTimer = setTimeout(() => { logoTapCount = 0; }, 1600);
+    },
+
+    // ---------- SPONSORED ADS WIDGET & PORTAL ACTIONS ----------
+    toggleAdWidget(minimized) {
+      state.adWidget.minimized = Boolean(minimized);
+      renderSponsoredAdWidget();
+    },
+    nextSponsoredAd() {
+      state.adWidget.index = (state.adWidget.index || 0) + 1;
+      renderSponsoredAdWidget();
+    },
+    onSponsoredAdClick(adId) {
+      const ad = DB.getAds().find((a) => a.id === adId);
+      if (!ad) return;
+      DB.recordAdMetric(ad.id, 'clicks');
+      const val = String(ad.ctaValue || '').trim();
+      if (ad.ctaType === 'whatsapp') {
+        const wa = Receipt.normalizePhone(val, (state.settings && state.settings.countryCode) || '20');
+        if (wa) window.open(`https://wa.me/${wa}?text=${encodeURIComponent('مرحباً، شاهدت إعلانكم (' + ad.title + ') على تطبيق صيانتي')}`, '_blank', 'noopener');
+      } else if (ad.ctaType === 'phone') {
+        window.location.href = 'tel:' + val;
+      } else if (ad.ctaType === 'url') {
+        const safeUrl = /^https?:\/\//i.test(val) ? val : ('https://' + val);
+        window.open(safeUrl, '_blank', 'noopener');
+      } else if (ad.ctaType === 'shop') {
+        const code = val.toUpperCase();
+        state.onboarding.active = false;
+        state.portalTab = 'shops';
+        state.portalSelectedShopCode = code;
+        state.portalShopSubView = 'store';
+        setTab('portal');
+        showToast('جاري فتح متجر المحل المعلن...', 'info');
+      }
+    },
+    openAdPortal(fromOnboarding) {
+      state.adPortal.fromOnboarding = Boolean(fromOnboarding);
+      state.adPortal.countryIso = (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
+      state.adPortal.lastSubmittedAd = null;
+      state.onboarding.active = false;
+      state.admin.view = 'closed';
+      state.activeDetailId = null;
+      renderDetailModal();
+      setTab('ads');
+    },
+    closeAdPortal() {
+      if (state.adPortal.fromOnboarding || !(state.settings && state.settings.shopName)) {
+        state.onboarding.active = true;
+        state.onboarding.step = 'welcome';
+        state.tab = 'home';
+        updateHeaderAndNav();
+        render();
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      } else {
+        setTab('home');
+      }
+    },
+    adSetSubTab(sub) {
+      state.adPortal.subTab = sub;
+      render();
+    },
+    adSetCountry(iso) {
+      state.adPortal.countryIso = iso;
+      render();
+    },
+    adSelectPackage(pkgId) {
+      state.adPortal.selectedPkg = pkgId;
+      render();
+    },
+    adSetCtaType(type) {
+      state.adPortal.ctaType = type;
+      render();
+    },
+    adUpdateDraft(field, value) {
+      state.adPortal[field] = value;
+      // Update live preview card in-place without re-rendering form inputs
+      const ap = state.adPortal;
+      const ctaDef = DB.AD_CTA_TYPES.find((c) => c.id === ap.ctaType) || DB.AD_CTA_TYPES[0];
+      const tEl = document.getElementById('ad-prev-title');
+      const dEl = document.getElementById('ad-prev-desc');
+      const sEl = document.getElementById('ad-prev-sponsor');
+      const bEl = document.getElementById('ad-prev-btn');
+      if (tEl) tEl.textContent = ap.draftTitle.trim() || 'عنوان إعلانك الجذاب يظهر هنا';
+      if (dEl) dEl.textContent = ap.draftText.trim() || 'اكتب وصفاً مختصراً لعرضك أو خدمتك ليظهر بوضوح في ركن الإعلانات أسفل يسار الشاشة.';
+      if (sEl) sEl.textContent = 'بواسطة: ' + (ap.draftAdvertiser.trim() || 'اسم محلك أو شركتك');
+      if (bEl) bEl.textContent = ap.draftCtaLabel.trim() || ctaDef.btnText;
+    },
+    async adUploadImage(files, field) {
+      if (!files || !files[0]) return;
+      try {
+        const dataUrl = await DB.compressImageFile(files[0], 560, 0.78);
+        state.adPortal[field] = dataUrl;
+        render();
+        showToast('تم رفع الصورة وضغطها بنجاح ✅', 'ok');
+      } catch (e) {
+        showToast('تعذر قراءة الصورة المختارة', 'warn');
+      }
+    },
+    adClearImage(field) {
+      state.adPortal[field] = '';
+      render();
+    },
+    async submitAdRequest(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const ap = state.adPortal;
+      const countryIso = ap.countryIso || (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
+      const pricing = DB.getAdPackagePrice(ap.selectedPkg, countryIso);
+      const title = String(fd.get('title') || '').trim();
+      const description = String(fd.get('description') || '').trim();
+      const advertiserName = String(fd.get('advertiserName') || '').trim();
+      const advertiserPhone = String(fd.get('advertiserPhone') || '').trim();
+      const ctaValue = String(fd.get('ctaValue') || '').trim();
+      const paymentRef = String(fd.get('paymentRef') || '').trim();
+
+      if (!title || !description || !advertiserName || !advertiserPhone || !ctaValue || !paymentRef) {
+        showToast('يرجى استكمال جميع الحقول المطلوبة ومرجع التحويل', 'warn');
+        return;
+      }
+
+      const adRec = DB.saveAd({
+        packageId: pricing.pkg.id,
+        durationDays: pricing.durationDays,
+        price: pricing.price,
+        currency: pricing.currency,
+        countryIso,
+        advertiserName,
+        advertiserPhone,
+        advertiserEmail: String(fd.get('advertiserEmail') || '').trim(),
+        title,
+        description,
+        ctaType: String(fd.get('ctaType') || ap.ctaType || 'whatsapp'),
+        ctaValue,
+        ctaLabel: String(fd.get('ctaLabel') || '').trim(),
+        targetCountry: String(fd.get('targetCountry') || 'ALL'),
+        targetAudience: String(fd.get('targetAudience') || 'all'),
+        paymentMethod: String(fd.get('paymentMethod') || '').trim(),
+        paymentRef,
+        image: ap.draftImage || '',
+        receiptImage: ap.draftReceiptImage || '',
+        status: 'pending'
+      });
+
+      if (Cloud && Cloud.isConnected() && typeof Cloud.submitPublicAdRequest === 'function') {
+        Cloud.submitPublicAdRequest(adRec).catch(() => {});
+      }
+
+      ap.lastSubmittedAd = adRec;
+      ap.draftTitle = '';
+      ap.draftText = '';
+      ap.draftCtaValue = '';
+      ap.draftCtaLabel = '';
+      ap.draftPaymentRef = '';
+      ap.draftImage = '';
+      ap.draftReceiptImage = '';
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast(`تم تسجيل طلب الإعلان ${adRec.adCode} — المراجعة خلال ساعة واحدة بحد أقصى ✅`, 'ok');
+    },
+    adTrackCode(code) {
+      state.adPortal.trackQuery = code;
+      state.adPortal.subTab = 'track';
+      state.adPortal.lastSubmittedAd = null;
+      render();
+    },
+    adSetTrackQuery(val) {
+      state.adPortal.trackQuery = val;
+      render();
+      const inp = document.getElementById('ad-track-input');
+      if (inp) {
+        inp.focus();
+        try { inp.setSelectionRange(val.length, val.length); } catch (e) {}
+      }
+    },
+    adRefreshTrack() {
+      render();
+    },
+    adStartAnother() {
+      state.adPortal.lastSubmittedAd = null;
+      render();
+    },
+
+    // ---------- SMART SECURE 5-DEVELOPER CONSOLE ACTIONS ----------
     openAdminLogin() {
       state.admin.view = 'login';
+      state.admin.activeDevId = '';
+      state.admin.pendingDevId = '';
+      state.admin.showPassword = false;
+      state.admin.editingDevId = '';
+      state.admin.totpSetupSecret = '';
+      state.admin.totpSetupDevId = '';
       state.activeDetailId = null;
       renderDetailModal();
       updateHeaderAndNav();
@@ -5524,8 +6589,26 @@
       window.scrollTo({ top: 0, behavior: 'instant' });
     },
     closeAdmin() {
+      const active = getActiveDeveloper();
+      if (active) {
+        DB.addDevAuditLog({
+          type: 'logout',
+          actorEmail: active.email,
+          actorName: active.name,
+          summary: 'تسجيل خروج آمن من لوحة المطورين'
+        });
+      }
       state.admin.view = 'closed';
+      state.admin.activeDevId = '';
+      state.admin.pendingDevId = '';
+      state.admin.editingDevId = '';
+      state.admin.totpSetupSecret = '';
+      state.admin.totpSetupDevId = '';
       updateHeaderAndNav();
+      render();
+    },
+    adminTogglePassVis() {
+      state.admin.showPassword = !state.admin.showPassword;
       render();
     },
     adminSubmitCreds(e) {
@@ -5533,46 +6616,82 @@
       const fd = new FormData(e.target);
       const email = String(fd.get('email') || '').trim().toLowerCase();
       const pass = String(fd.get('password') || '');
-      const store = DB.getAdminStore();
-      if (email !== String(store.adminEmail || '').trim().toLowerCase() || pass !== String(store.adminPassword || '')) {
-        showToast('البريد الإلكتروني أو كلمة المرور غير صحيحة', 'warn');
-        return;
-      }
-      state.admin.pendingEmail = store.adminEmail;
-      state.admin.generatedOtp = String(Math.floor(100000 + Math.random() * 900000));
-      state.admin.otpExpiresAt = Date.now() + 5 * 60000;
-      state.admin.view = 'otp';
-      render();
-      showToast('تم إرسال كود OTP إلى بريدك الإلكتروني', 'ok');
-    },
-    adminVerifyOtp(e) {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const otp = String(fd.get('otp') || '').trim();
-      if (Date.now() > state.admin.otpExpiresAt) {
-        showToast('انتهت صلاحية الكود، أعد الإرسال', 'warn');
-        state.admin.view = 'login';
+      const res = DB.verifyDeveloperCredentials(email, pass);
+      if (!res.ok) {
+        if (res.reason === 'locked') {
+          showToast('🔒 البوابة مقفلة مؤقتاً لمدة 15 دقيقة بسبب تكرار المحاولات الخاطئة', 'warn');
+        } else if (res.reason === 'suspended') {
+          showToast('⛔ هذا الحساب موقوف حالياً من قِبل المطور الرئيسي', 'warn');
+        } else {
+          const left = Math.max(0, 5 - ((res.lockout && res.lockout.attempts) || 0));
+          showToast(left > 0 ? `بيانات الدخول غير صحيحة (متبقي ${left} محاولات قبل القفل)` : '🔒 تم قفل البوابة لمدة 15 دقيقة', 'warn');
+        }
         render();
         return;
       }
-      if (otp !== state.admin.generatedOtp) {
-        showToast('كود التحقق OTP غير صحيح', 'warn');
+      state.admin.pendingDevId = res.developer.id;
+      state.admin.pendingEmail = res.developer.email;
+      state.admin.challengeA = Math.floor(11 + Math.random() * 29);
+      state.admin.challengeB = Math.floor(7 + Math.random() * 19);
+      state.admin.view = 'verify';
+      render();
+    },
+    adminVerifySecondFactor(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const code = String(fd.get('code') || '').trim();
+      const dev = DB.findDeveloperById(state.admin.pendingDevId);
+      if (!dev) {
+        actions.openAdminLogin();
         return;
       }
+      if (dev.totpSecret) {
+        if (!Security || !Security.verifyTotp(dev.totpSecret, code)) {
+          DB.recordDevLoginFailure(dev.email);
+          showToast('رمز Google Authenticator غير صحيح أو منتهي الصلاحية', 'warn');
+          render();
+          return;
+        }
+      } else {
+        const expected = state.admin.challengeA + state.admin.challengeB;
+        if (Number(code) !== expected) {
+          DB.recordDevLoginFailure(dev.email);
+          state.admin.challengeA = Math.floor(11 + Math.random() * 29);
+          state.admin.challengeB = Math.floor(7 + Math.random() * 19);
+          showToast('ناتج التحقق الأمني غير صحيح — أعد المحاولة', 'warn');
+          render();
+          return;
+        }
+      }
+      DB.markDeveloperLoggedIn(dev.id);
+      state.admin.activeDevId = dev.id;
+      state.admin.pendingDevId = '';
+      state.admin.lastActivityAt = Date.now();
       state.admin.view = 'dashboard';
       state.admin.subTab = 'shops';
+      if (Cloud && Cloud.isConnected() && typeof Cloud.fetchAllAdRequestsForAdmin === 'function') {
+        Cloud.fetchAllAdRequestsForAdmin().then((cloudAds) => {
+          if (cloudAds && cloudAds.length) {
+            DB.mergeCloudAds(cloudAds);
+            render();
+          }
+        }).catch(() => {});
+      }
       render();
-      showToast('أهلاً بك يا م. محمود 🛡️', 'ok');
+      showToast(`أهلاً بك يا ${dev.name} 🛡️`, 'ok');
     },
     adminSetSubTab(t) {
+      state.admin.lastActivityAt = Date.now();
       state.admin.subTab = t;
       render();
     },
     adminSetFilter(f) {
+      state.admin.lastActivityAt = Date.now();
       state.admin.filter = f;
       render();
     },
     adminSearch(val) {
+      state.admin.lastActivityAt = Date.now();
       state.admin.search = val;
       render();
       const inp = document.getElementById('admin-search-inp');
@@ -5581,7 +6700,25 @@
         try { inp.setSelectionRange(val.length, val.length); } catch (e) {}
       }
     },
+    adminCustSearch(val) {
+      state.admin.lastActivityAt = Date.now();
+      state.admin.custSearch = val;
+      render();
+      const inp = document.getElementById('admin-cust-search');
+      if (inp) {
+        inp.focus();
+        try { inp.setSelectionRange(val.length, val.length); } catch (e) {}
+      }
+    },
+    adminSetAdFilter(f) {
+      state.admin.lastActivityAt = Date.now();
+      state.admin.adFilter = f;
+      render();
+    },
     async adminUpdateShop(shopId, plan, cycle, status) {
+      state.admin.lastActivityAt = Date.now();
+      const dev = getActiveDeveloper();
+      if (!dev) return;
       const store = DB.getAdminStore();
       const sh = store.shops.find((x) => x.id === shopId);
       if (!sh) return;
@@ -5591,6 +6728,12 @@
       const days = status === 'trial' ? 3 : (cycle === 'yearly' ? 365 : 30);
       sh.expiresAt = plan === 'free' ? null : new Date(Date.now() + days * 86400000).toISOString();
       DB.saveAdminStore(store);
+      DB.addDevAuditLog({
+        type: 'shop_updated',
+        actorEmail: dev.email,
+        actorName: dev.name,
+        summary: `تحديث حالة/باقة محل "${sh.shopName}" إلى ${plan} (${status})`
+      });
 
       if (shopId === 'local_this_shop') {
         const updated = Object.assign({}, state.settings, {
@@ -5605,13 +6748,248 @@
       render();
       showToast(`تم تحديث باقة "${sh.shopName}" بنجاح ✅`, 'ok');
     },
+    adminOpenDevForm(devId) {
+      state.admin.lastActivityAt = Date.now();
+      const active = getActiveDeveloper();
+      if (!active || !DB.isPrimaryDeveloper(active)) {
+        showToast('إدارة حسابات المطورين متاحة حصرياً لـ د. محمود رأفت', 'warn');
+        return;
+      }
+      state.admin.editingDevId = devId;
+      render();
+    },
+    adminCloseDevForm() {
+      state.admin.editingDevId = '';
+      render();
+    },
+    adminSaveDevSlot(e) {
+      e.preventDefault();
+      state.admin.lastActivityAt = Date.now();
+      const active = getActiveDeveloper();
+      if (!active || !DB.isPrimaryDeveloper(active)) {
+        showToast('هذه الصلاحية محصورة فقط في المطور الرئيسي (د. محمود رأفت)', 'warn');
+        return;
+      }
+      const fd = new FormData(e.target);
+      try {
+        DB.saveDeveloperSlot(active.email, {
+          id: String(fd.get('devId') || '').trim(),
+          name: String(fd.get('name') || '').trim(),
+          title: String(fd.get('title') || '').trim(),
+          email: String(fd.get('email') || '').trim(),
+          newPassword: String(fd.get('newPassword') || ''),
+          active: true,
+          permissions: {
+            shops: fd.get('perm_shops') === 'on',
+            customers: fd.get('perm_customers') === 'on',
+            ads: fd.get('perm_ads') === 'on'
+          }
+        });
+        state.admin.editingDevId = '';
+        render();
+        showToast('تم حفظ بيانات وصلاحيات المطور بنجاح ✅', 'ok');
+      } catch (err) {
+        showToast(err.message || 'تعذر حفظ بيانات المطور', 'warn');
+      }
+    },
+    adminToggleDevActive(devId) {
+      state.admin.lastActivityAt = Date.now();
+      const active = getActiveDeveloper();
+      if (!active || !DB.isPrimaryDeveloper(active)) {
+        showToast('هذه الصلاحية محصورة في المطور الرئيسي فقط', 'warn');
+        return;
+      }
+      const target = DB.findDeveloperById(devId);
+      if (!target || target.isPrimary) {
+        showToast('لا يمكن إيقاف حساب المطور الرئيسي إطلاقاً', 'warn');
+        return;
+      }
+      try {
+        DB.saveDeveloperSlot(active.email, {
+          id: target.id,
+          name: target.name,
+          title: target.title,
+          email: target.email,
+          active: !target.active,
+          permissions: target.permissions
+        });
+        render();
+        showToast(target.active ? 'تم إيقاف حساب المطور مؤقتاً' : 'تم إعادة تفعيل حساب المطور ✅', 'info');
+      } catch (err) {
+        showToast(err.message, 'warn');
+      }
+    },
+    adminDeleteDev(devId) {
+      state.admin.lastActivityAt = Date.now();
+      const active = getActiveDeveloper();
+      if (!active || !DB.isPrimaryDeveloper(active)) {
+        showToast('هذه الصلاحية محصورة في المطور الرئيسي فقط', 'warn');
+        return;
+      }
+      const target = DB.findDeveloperById(devId);
+      if (!target || target.isPrimary) {
+        showToast('لا يمكن حذف حساب د. محمود رأفت إطلاقاً', 'warn');
+        return;
+      }
+      if (!confirm(`هل أنت متأكد من حذف حساب المطور "${target.name}" (${target.email}) نهائياً؟`)) return;
+      try {
+        DB.deleteDeveloperSlot(active.email, devId);
+        render();
+        showToast('تم حذف حساب المطور بنجاح', 'info');
+      } catch (err) {
+        showToast(err.message, 'warn');
+      }
+    },
+    adminStartTotpSetup(devId) {
+      state.admin.lastActivityAt = Date.now();
+      const active = getActiveDeveloper();
+      if (!active || (!DB.isPrimaryDeveloper(active) && active.id !== devId)) return;
+      state.admin.totpSetupDevId = devId;
+      state.admin.totpSetupSecret = Security.generateTotpSecret(20);
+      render();
+    },
+    adminCancelTotpSetup() {
+      state.admin.totpSetupDevId = '';
+      state.admin.totpSetupSecret = '';
+      render();
+    },
+    adminConfirmTotpSetup(e) {
+      e.preventDefault();
+      state.admin.lastActivityAt = Date.now();
+      const active = getActiveDeveloper();
+      if (!active || !state.admin.totpSetupSecret) return;
+      const fd = new FormData(e.target);
+      const code = String(fd.get('totpCode') || '').trim();
+      if (!Security.verifyTotp(state.admin.totpSetupSecret, code)) {
+        showToast('الرمز غير متطابق — تأكد من مسح الـ QR وإدخال الرمز الحالي', 'warn');
+        return;
+      }
+      try {
+        DB.updateDeveloperTotp(active.email, state.admin.totpSetupDevId, state.admin.totpSetupSecret);
+        state.admin.totpSetupDevId = '';
+        state.admin.totpSetupSecret = '';
+        render();
+        showToast('🔐 تم تفعيل Google Authenticator 2FA بنجاح!', 'ok');
+      } catch (err) {
+        showToast(err.message, 'warn');
+      }
+    },
+    adminDisableTotp(devId) {
+      state.admin.lastActivityAt = Date.now();
+      const active = getActiveDeveloper();
+      if (!active) return;
+      if (!confirm('إيقاف التحقق الثنائي (Google Authenticator) لهذا الحساب؟')) return;
+      try {
+        DB.updateDeveloperTotp(active.email, devId, '');
+        render();
+        showToast('تم إيقاف التحقق الثنائي', 'info');
+      } catch (err) {
+        showToast(err.message, 'warn');
+      }
+    },
+    adminApproveAd(adId) {
+      state.admin.lastActivityAt = Date.now();
+      const active = getActiveDeveloper();
+      if (!active) return;
+      const ad = DB.getAds().find((a) => a.id === adId);
+      if (!ad) return;
+      const pkg = DB.getAdPackage(ad.packageId);
+      const days = Number(ad.durationDays) || pkg.durationDays || 7;
+      const nowIso = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
+      const updated = DB.saveAd(Object.assign({}, ad, {
+        status: 'approved',
+        startsAt: nowIso,
+        expiresAt,
+        reviewedAt: nowIso,
+        reviewedBy: active.name,
+        reviewNote: 'تمت الموافقة ونشر الإعلان رسمياً'
+      }));
+      DB.addDevAuditLog({
+        type: 'ad_approved',
+        actorEmail: active.email,
+        actorName: active.name,
+        summary: `قبول ونشر الإعلان الممول ${ad.adCode} (${ad.title})`
+      });
+      if (Cloud && Cloud.isConnected() && typeof Cloud.syncPublicAd === 'function') {
+        Cloud.syncPublicAd(updated).catch(() => {});
+      }
+      render();
+      showToast(`✅ تم اعتماد ونشر الإعلان ${ad.adCode} — يظهر الآن في التطبيق!`, 'ok');
+    },
+    adminRejectAd(adId) {
+      state.admin.lastActivityAt = Date.now();
+      const active = getActiveDeveloper();
+      if (!active) return;
+      const ad = DB.getAds().find((a) => a.id === adId);
+      if (!ad) return;
+      const reason = prompt('اكتب سبب الرفض الرسمي (سيظهر للمعلن عند متابعة طلبه):', 'المحتوى أو بيانات السداد غير مكتملة — يرجى التواصل مع الإدارة');
+      if (reason === null) return;
+      const nowIso = new Date().toISOString();
+      const updated = DB.saveAd(Object.assign({}, ad, {
+        status: 'rejected',
+        reviewedAt: nowIso,
+        reviewedBy: active.name,
+        reviewNote: String(reason || '').trim() || 'لم يتم استيفاء شروط النشر'
+      }));
+      DB.addDevAuditLog({
+        type: 'ad_rejected',
+        actorEmail: active.email,
+        actorName: active.name,
+        summary: `رفض الإعلان الممول ${ad.adCode}: ${updated.reviewNote}`
+      });
+      if (Cloud && Cloud.isConnected() && typeof Cloud.syncPublicAd === 'function') {
+        Cloud.syncPublicAd(updated).catch(() => {});
+      }
+      render();
+      showToast(`تم رفض الإعلان ${ad.adCode} وتسجيل السبب الرسمي`, 'info');
+    },
+    adminPauseAd(adId) {
+      state.admin.lastActivityAt = Date.now();
+      const active = getActiveDeveloper();
+      if (!active) return;
+      const ad = DB.getAds().find((a) => a.id === adId);
+      if (!ad) return;
+      const updated = DB.saveAd(Object.assign({}, ad, {
+        status: 'paused',
+        reviewedBy: active.name,
+        reviewNote: 'تم إيقاف الإعلان مؤقتاً من قِبل الإدارة'
+      }));
+      if (Cloud && Cloud.isConnected() && typeof Cloud.syncPublicAd === 'function') {
+        Cloud.syncPublicAd(updated).catch(() => {});
+      }
+      render();
+      showToast(`تم إيقاف الإعلان ${ad.adCode} مؤقتاً`, 'info');
+    },
+    adminDeleteAd(adId) {
+      state.admin.lastActivityAt = Date.now();
+      const active = getActiveDeveloper();
+      if (!active) return;
+      const ad = DB.getAds().find((a) => a.id === adId);
+      if (!ad) return;
+      if (!confirm(`حذف الإعلان الممول ${ad.adCode} نهائياً؟`)) return;
+      DB.deleteAd(adId);
+      DB.addDevAuditLog({
+        type: 'ad_deleted',
+        actorEmail: active.email,
+        actorName: active.name,
+        summary: `حذف الإعلان ${ad.adCode} (${ad.title})`
+      });
+      render();
+      showToast('تم حذف الإعلان', 'info');
+    },
     async adminSaveFirebaseConfig(e) {
       e.preventDefault();
+      state.admin.lastActivityAt = Date.now();
+      const active = getActiveDeveloper();
+      if (!active || !DB.isPrimaryDeveloper(active)) {
+        showToast('إعدادات السحابة متاحة للمطور الرئيسي فقط', 'warn');
+        return;
+      }
       if (!Cloud) return;
       const fd = new FormData(e.target);
       let raw = String(fd.get('fbJson') || '').trim();
       try {
-        // Also accept JS object literal pasted straight from Firebase Console
         raw = raw.replace(/const\s+firebaseConfig\s*=\s*/, '').replace(/;\s*$/, '');
         raw = raw.replace(/([{,]\s*)([A-Za-z0-9_]+)\s*:/g, '$1"$2":').replace(/'/g, '"');
         const parsed = JSON.parse(raw);
@@ -5630,22 +7008,14 @@
       }
     },
     adminDisconnectFirebase() {
-      if (!Cloud) return;
+      const active = getActiveDeveloper();
+      if (!active || !DB.isPrimaryDeveloper(active) || !Cloud) return;
       Cloud.clearConfig();
       render();
       showToast('تم فصل الربط السحابي — التطبيق يعمل محلياً الآن', 'info');
     },
-    adminSaveCredentials(e) {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const store = DB.getAdminStore();
-      store.adminName = String(fd.get('adminName') || 'م. محمود').trim();
-      store.adminEmail = String(fd.get('adminEmail') || '').trim();
-      store.adminPassword = String(fd.get('adminPassword') || '').trim();
-      DB.saveAdminStore(store);
-      render();
-      showToast('تم تحديث بيانات دخول المطور بنجاح ✅', 'ok');
-    },
+
+    // ---------- ONBOARDING & BACKUP ACTIONS ----------
     obSetBillingCycle(cycle) {
       state.onboarding.billingCycle = cycle;
       render();
@@ -5689,8 +7059,7 @@
     obBack() {
       const prevMap = {
         shop_phone: 'welcome',
-        shop_otp: 'shop_phone',
-        shop_setup: 'shop_otp',
+        shop_setup: 'shop_phone',
         shop_plan: 'shop_setup',
         tech_login: 'welcome'
       };
@@ -5721,7 +7090,7 @@
       state.onboarding.countryCode = prof.dial;
       state.onboarding.shopName = state.settings ? state.settings.shopName : '';
       state.onboarding.address = state.settings ? state.settings.address : '';
-      state.onboarding.ownerPin = state.settings ? state.settings.ownerPin : '1234';
+      state.onboarding.ownerPin = state.settings ? state.settings.ownerPin : '';
       state.onboarding.step = 'shop_phone';
       render();
     },
@@ -5734,39 +7103,32 @@
     obSubmitPhone(e) {
       e.preventDefault();
       const fd = new FormData(e.target);
-      state.onboarding.phone = String(fd.get('phone') || '').trim();
-      state.onboarding.generatedOtp = String(Math.floor(1000 + Math.random() * 9000));
-      state.onboarding.step = 'shop_otp';
-      render();
-      showToast('تم إرسال كود التحقق بنجاح', 'ok');
-    },
-    obVerifyOtp(e) {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const code = String(fd.get('otp') || '').trim();
-      if (code.length < 4) {
-        showToast('أدخل كود التحقق المكون من 4 أرقام', 'warn');
+      const phone = String(fd.get('phone') || '').trim();
+      if (phone.replace(/[^\d]/g, '').length < 7) {
+        showToast('يرجى إدخال رقم موبايل صحيح', 'warn');
         return;
       }
+      state.onboarding.phone = phone;
       state.onboarding.step = 'shop_setup';
       render();
-      showToast('تم تأكيد رقم الموبايل ✅', 'ok');
     },
     obSubmitShopSetup(e) {
       e.preventDefault();
       const fd = new FormData(e.target);
       state.onboarding.shopName = String(fd.get('shopName') || '').trim();
       state.onboarding.address = String(fd.get('address') || '').trim();
-      state.onboarding.ownerPin = String(fd.get('ownerPin') || '1234').trim() || '1234';
+      const pin = String(fd.get('ownerPin') || '').trim();
+      if (pin.length < 4) {
+        showToast('الرقم السري لصاحب المحل يجب ألا يقل عن 4 أرقام', 'warn');
+        return;
+      }
+      state.onboarding.ownerPin = pin;
       state.onboarding.step = 'shop_plan';
       render();
     },
     obSelectPlan(planId) {
       state.onboarding.plan = planId;
       render();
-    },
-    obToggleKeepDemo(checked) {
-      state.onboarding.keepDemo = Boolean(checked);
     },
     async obFinishShop() {
       const ob = state.onboarding;
@@ -5783,21 +7145,20 @@
         countryLockedByUser: true,
         currency: ob.currency || state.settings.currency,
         countryCode: ob.countryCode || state.settings.countryCode,
-        ownerPin: ob.ownerPin || '1234',
+        ownerPin: ob.ownerPin || state.settings.ownerPin,
         plan: ob.plan || 'free',
         billingCycle: ob.billingCycle || 'yearly',
         subscriptionStatus: isPro ? (canTrial ? 'trial' : 'active') : 'free',
         trialUsed: canTrial ? true : state.settings.trialUsed,
-        trialEndsAt: canTrial ? new Date(Date.now() + 3 * 86400000).toISOString() : state.settings.trialEndsAt
+        trialEndsAt: canTrial ? new Date(Date.now() + 3 * 86400000).toISOString() : state.settings.trialEndsAt,
+        createdAt: state.settings.createdAt || new Date().toISOString()
       });
       await DB.saveSettings(updated);
-      if (!ob.keepDemo) {
-        await DB.clearAllData();
-      } else {
-        await DB.seedDemoDataIfEmpty();
-      }
       await refreshData();
       syncCurrentShopToAdminRegistry();
+      if (Cloud && Cloud.isConnected()) {
+        Cloud.syncShop(updated, state.tickets.length).catch(() => {});
+      }
       state.role = 'owner';
       state.onboarding.active = false;
       try { localStorage.setItem('siyanati_onboarded', '1'); } catch (e) {}
@@ -5807,7 +7168,12 @@
     obSubmitTech(e) {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const techName = String(fd.get('techName') || 'الفني');
+      const code = String(fd.get('shopCode') || '').trim().toUpperCase();
+      const techName = String(fd.get('techName') || '').trim();
+      if (!code || !techName) {
+        showToast('أدخل كود المحل واسم الفني للمتابعة', 'warn');
+        return;
+      }
       state.role = 'tech';
       state.onboarding.active = false;
       try { localStorage.setItem('siyanati_onboarded', '1'); } catch (e) {}
@@ -5820,13 +7186,7 @@
       state.portalTab = 'shops';
       state.portalShopCode = '';
       setTab('portal');
-      showToast('أهلاً بك! تصفّح المحلات وقارن التقييمات أو تابع جهازك ⏱️', 'info');
-    },
-    obSkipToDemo() {
-      state.onboarding.active = false;
-      state.role = 'owner';
-      try { localStorage.setItem('siyanati_onboarded', '1'); } catch (e) {}
-      setTab('home');
+      showToast('أهلاً بك! اختر المحل للشراء أو لمتابعة جهازك ⏱️', 'info');
     },
     replayOnboarding() {
       state.onboarding.active = true;
@@ -5837,15 +7197,8 @@
       render();
       window.scrollTo({ top: 0, behavior: 'instant' });
     },
-    async loadDemo() {
-      await DB.clearAllData();
-      await DB.seedDemoDataIfEmpty();
-      await refreshData();
-      render();
-      showToast('تم تحميل البيانات التجريبية بنجاح', 'ok');
-    },
     async wipeData() {
-      if (!confirm('سيتم مسح جميع التذاكر والمصاريف للبدء من الصفر. هل أنت متأكد؟')) return;
+      if (!confirm('سيتم مسح جميع التذاكر والمصاريف والموردين للبدء من الصفر. هل أنت متأكد؟')) return;
       await DB.clearAllData();
       DB.clearSuppliers();
       await refreshData();
@@ -5856,7 +7209,7 @@
 
   async function boot() {
     await DB.init();
-    await DB.seedDemoDataIfEmpty();
+    await DB.purgeLegacyDemoDataOnce();
     await refreshData();
 
     // Auto-migrate any older saved tickets that don't have readyAt/durationMinutes/pickupPin yet
@@ -5883,7 +7236,7 @@
     }
     if (migrated) await refreshData();
 
-    // Auto-detect country & currency on first launch (offline timezone/locale + silent online IP check)
+    // Auto-detect country & currency on first launch
     if (!state.settings.countryLockedByUser) {
       const offlineIso = DB.detectCountryOffline();
       const prof = DB.getCountryProfile(offlineIso);
@@ -5923,7 +7276,10 @@
     let hasOnboarded = false;
     try { hasOnboarded = localStorage.getItem('siyanati_onboarded') === '1'; } catch (e) {}
 
-    if (trackCode || shopParam) {
+    if (location.hash === '#dev-console') {
+      state.admin.view = 'login';
+      state.onboarding.active = false;
+    } else if (trackCode || shopParam) {
       state.portalTab = 'track';
       state.portalShopCode = (shopParam || state.settings.shopCode || 'SH-1001').toUpperCase();
       if (trackCode) {
@@ -5937,22 +7293,68 @@
       state.onboarding.step = 'welcome';
     }
 
+    // Discreet keyboard shortcut (Ctrl+Shift+D) + brand icon 5-tap trigger + idle auto-lock
+    document.addEventListener('keydown', (ev) => {
+      if (ev.ctrlKey && ev.shiftKey && (ev.key === 'D' || ev.key === 'd')) {
+        ev.preventDefault();
+        actions.openAdminLogin();
+      }
+    });
+    window.addEventListener('hashchange', () => {
+      if (location.hash === '#dev-console') actions.openAdminLogin();
+    });
+    const brandIcon = document.querySelector('.brand-icon');
+    if (brandIcon) {
+      brandIcon.addEventListener('click', () => actions.onBrandLogoTap());
+    }
+
     updateHeaderAndNav();
     await autoConfirmExpiredDeliveries();
     render();
     setInterval(tickAllCountdowns, 1000);
     setInterval(autoConfirmExpiredDeliveries, 60000);
 
+    // Rotate sponsored ads cleanly every 8 seconds (updates only #sponsored-ad-slot)
+    setInterval(() => {
+      if (state.admin.view === 'closed' && state.tab !== 'ads' && !state.adWidget.minimized) {
+        const countryIso = (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
+        const activeAds = DB.getActiveAdsForDisplay(countryIso, getCurrentAudienceForAds());
+        if (activeAds.length > 1) {
+          state.adWidget.index = (state.adWidget.index + 1) % activeAds.length;
+          renderSponsoredAdWidget();
+        }
+      }
+    }, 8000);
+
+    // Developer console 30-minute idle auto-lock
+    setInterval(() => {
+      if (state.admin.view === 'dashboard' && state.admin.lastActivityAt) {
+        if (Date.now() - state.admin.lastActivityAt > DEV_IDLE_TIMEOUT_MS) {
+          actions.closeAdmin();
+          showToast('🔒 تم قفل لوحة المطورين تلقائياً بعد 30 دقيقة من الخمول', 'info');
+        }
+      }
+    }, 30000);
+
     // Non-blocking Firebase Cloud Sync initialization
     if (Cloud && Cloud.isConfigured()) {
       Cloud.init().then(async (res) => {
         if (res && res.connected) {
-          const shopOk = await Cloud.syncShop(state.settings, state.tickets.length);
-          if (shopOk) {
-            for (const t of state.tickets) {
-              await Cloud.syncTicket(t, state.settings);
+          if (state.settings.shopName) {
+            const shopOk = await Cloud.syncShop(state.settings, state.tickets.length);
+            if (shopOk) {
+              for (const t of state.tickets) {
+                await Cloud.syncTicket(t, state.settings);
+              }
+              syncCloudStorefrontSafe();
             }
-            syncCloudStorefrontSafe();
+          }
+          if (typeof Cloud.fetchPublicAds === 'function') {
+            const pubAds = await Cloud.fetchPublicAds();
+            if (pubAds && pubAds.length) {
+              DB.mergeCloudAds(pubAds);
+              renderSponsoredAdWidget();
+            }
           }
           if (trackCode) await actions.lookupCloudTicketIfNeeded(trackCode);
         }
