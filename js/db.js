@@ -239,6 +239,11 @@
       { id: 'br_main', name: 'الفرع الرئيسي', address: '', phone: '' }
     ],
     technicians: [],
+    ownerFullName: '',
+    ownerEmail: '',
+    commercialReg: '',
+    taxCard: '',
+    businessLicense: '',
     ticketCounter: 1000
   };
 
@@ -253,9 +258,9 @@
       yearlyPrice: 0,
       features: [
         'من 1 حتى 30 جهاز شهرياً (فرع واحد فقط)',
-        'استلام الأجهزة وإيصال PDF + واتساب',
-        'شاشة عدّاد العميل + موافقة السعر والاستلام (24 ساعة)',
-        'فني واحد + علامة مائية أسفل الإيصال'
+        '🔧 مخزن البضاعة غير المعروضة للبيع (قطع الغيار الداخلية) مجاناً',
+        'استلام الأجهزة وإيصال PDF + واتساب + عدّاد العميل',
+        'إدارة الفنيين + علامة مائية أسفل الإيصال (المتجر المعروض للبيع بالباقات المدفوعة)'
       ]
     },
     shop: {
@@ -269,10 +274,10 @@
       popular: true,
       features: [
         'حتى 300 جهاز شهرياً + حتى 3 فروع 🏢',
+        '🛍️ فتح مخزن البضاعة المعروضة للبيع + متجر المحل للعملاء',
         'طباعة حرارية (80mm) و A4 بشعارك بدون علامة مائية',
         'تصوير الجهاز عند الاستلام + رسم نقش الشاشة + الضمان',
         'حساب صافي الربح والمصاريف والموردين (يوم/شهر/سنة)',
-        '📦 مخزن قطع الغيار والبيع الذكي (حتى 30 صنف)',
         '👨‍🔧 تقارير أداء وعمولات الفنيين (حتى 3 فنيين)'
       ]
     },
@@ -287,7 +292,7 @@
       features: [
         'عدد غير محدود من الأجهزة شهرياً (∞)',
         '🏢 عدد غير محدود من الفروع (∞) بتقارير منفصلة',
-        '📦 مخزن قطع الغيار والبيع الذكي بأصناف غير محدودة (∞)',
+        '🛍️ مخزن البضاعة المعروضة للبيع والداخلية بأصناف غير محدودة (∞)',
         '👨‍🔧 أداء وعمولات الفنيين لعدد غير محدود من الفنيين (∞)',
         '📊 تصدير تقارير الأرباح والأجهزة إلى Excel بضغطة',
         'نسخ احتياطي سحابي + أولوية دعم VIP'
@@ -1746,6 +1751,274 @@
     return list;
   }
 
+  function updateUserCustomerPlan(userId, planId, paymentRef) {
+    const list = getUserAccounts();
+    const idx = list.findIndex((u) => u.id === userId);
+    if (idx < 0) return null;
+    const plan = getCustomerPlan(planId);
+    const now = Date.now();
+    const expiresAt = plan.id === 'cust_free' ? null : new Date(now + 30 * 86400000).toISOString();
+    const updated = Object.assign({}, list[idx], {
+      customerPlan: plan.id,
+      customerPlanActivatedAt: new Date(now).toISOString(),
+      customerPlanExpiresAt: expiresAt,
+      customerPlanRef: String(paymentRef || '').trim()
+    });
+    list[idx] = updated;
+    saveUserAccounts(list);
+    return updated;
+  }
+
+  // ==================== ULTRA-AFFORDABLE CUSTOMER PLANS (باقات العملاء العاديين) ====================
+  const CUSTOMER_PLANS_CATALOG = [
+    {
+      id: 'cust_free',
+      name: 'الباقة المجانية للعميل',
+      nameEn: 'Customer Free Plan',
+      badge: 'مجانية',
+      badgeEn: 'Free',
+      prices: { EG: 0, SA: 0, AE: 0, KW: 0, QA: 0, BH: 0, OM: 0, JO: 0, INTL: 0 },
+      features: [
+        'متابعة حالة جهازك بالعدّاد المباشر وكود الاستلام الآمن',
+        'تصفح دليل المحلات ومتاجر البضاعة المعروضة للبيع',
+        'استخدام مساعد جيمناي الذكي (Gemini AI) مجاناً'
+      ],
+      featuresEn: [
+        'Track your device with live countdown & secure Pickup PIN',
+        'Browse repair shops directory & public storefronts',
+        'Access Gemini AI Assistant for free'
+      ]
+    },
+    {
+      id: 'cust_plus',
+      name: 'باقة العميل بلس (اقتصادية)',
+      nameEn: 'Customer Plus (Budget)',
+      badge: 'الأكثر توفيراً 💡',
+      badgeEn: 'Best Value 💡',
+      popular: true,
+      prices: { EG: 19, SA: 5, AE: 5, KW: 0.4, QA: 5, BH: 0.5, OM: 0.5, JO: 1, INTL: 1.5 },
+      features: [
+        '💡 اقتراحات ذكية لأفضل المحلات الأعلى تقييماً والأكثر موثوقية',
+        '🎯 توصيات مخصصة لأفضل العروض والإكسسوارات المتاحة حالياً',
+        '⚖️ مقارنة فورية بين المحلات حسب التقييم والضمان وتوافر المتجر',
+        '🔔 تنبيهات ذكية لفحص حالة الضمان وصيانة جهازك الدورية'
+      ],
+      featuresEn: [
+        '💡 Smart suggestions for top-rated & most trusted repair shops',
+        '🎯 Personalized deal & accessory recommendations tailored for you',
+        '⚖️ Instant side-by-side shop rating & storefront comparison',
+        '🔔 Smart warranty check & periodic device health reminders'
+      ]
+    },
+    {
+      id: 'cust_vip',
+      name: 'باقة العميل VIP الذهبية',
+      nameEn: 'Customer VIP Gold',
+      badge: 'VIP 👑',
+      badgeEn: 'VIP 👑',
+      vip: true,
+      prices: { EG: 39, SA: 10, AE: 10, KW: 0.9, QA: 10, BH: 1, OM: 1, JO: 2, INTL: 3 },
+      features: [
+        '✨ كل ميزات باقة العميل بلس + مزايا حصرية فائقة:',
+        '⚡ بطاقة أولوية الاستلام والفحص السريع في مراكز الصيانة (VIP Pass)',
+        '🤖 توصيات صيانة متقدمة بـ Gemini AI وتقدير ذكي لتكلفة الأعطال قبل الذهاب للمحل',
+        '🛡️ خزنة ضمانات وفواتير شاملة لكل أجهزتك ومشترياتك',
+        '🎟️ أولوية التنبيه بأكواد خصم VIP الحصرية والعروض الممولة'
+      ],
+      featuresEn: [
+        '✨ Everything in Customer Plus + exclusive VIP perks:',
+        '⚡ Fast-track VIP Check-in Pass at partner repair centers',
+        '🤖 Advanced Gemini AI repair cost estimation & smart diagnostics',
+        '🛡️ Complete Warranty & Receipts Vault for all your devices',
+        '🎟️ Early access to exclusive VIP promo codes & offers'
+      ]
+    }
+  ];
+
+  function getCustomerPlan(planId) {
+    return CUSTOMER_PLANS_CATALOG.find((p) => p.id === planId) || CUSTOMER_PLANS_CATALOG[0];
+  }
+
+  function getCustomerPlanPricing(planId, countryCode) {
+    const plan = getCustomerPlan(planId);
+    const prof = getCountryProfile(countryCode);
+    const price = (plan.prices && plan.prices[prof.code] !== undefined) ? plan.prices[prof.code] : plan.prices.EG;
+    return { plan, price, currency: prof.currency, country: prof };
+  }
+
+  // ==================== SHOP-OWNER-MANAGED TECHNICIAN ACCOUNTS (NO SELF-SIGNUP) ====================
+  const LS_TECH_ACCOUNTS_KEY = 'siyanati_tech_accounts_v1';
+
+  function getAllShopTechnicians() {
+    try {
+      const raw = localStorage.getItem(LS_TECH_ACCOUNTS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveAllShopTechnicians(list) {
+    try {
+      localStorage.setItem(LS_TECH_ACCOUNTS_KEY, JSON.stringify(Array.isArray(list) ? list : []));
+    } catch (e) {}
+  }
+
+  function getShopTechnicians(shopCode) {
+    const code = String(shopCode || '').trim().toUpperCase();
+    const all = getAllShopTechnicians();
+    if (!code) return all;
+    return all.filter((t) => String(t.shopCode || '').toUpperCase() === code);
+  }
+
+  async function createShopTechnicianAccount(payload) {
+    const shopCode = String((payload && payload.shopCode) || '').trim().toUpperCase();
+    const name = String((payload && payload.name) || '').trim();
+    const identifierRaw = String((payload && payload.identifier) || '').trim();
+    const password = String((payload && payload.password) || '');
+    const createdBy = String((payload && payload.createdBy) || 'صاحب المحل').trim();
+
+    if (!shopCode) return { ok: false, error: 'يجب إعداد كود المحل أولاً قبل إضافة فني' };
+    if (!name || name.length < 2) return { ok: false, error: 'يرجى إدخال اسم الفني الكامل' };
+    if (!identifierRaw || identifierRaw.length < 4) return { ok: false, error: 'يرجى إدخال بريد إلكتروني أو رقم موبايل صالح للفني' };
+    if (password.length < 6) return { ok: false, error: 'كلمة مرور الفني يجب ألا تقل عن 6 أحرف أو أرقام' };
+
+    const norm = normalizeUserIdentifier(identifierRaw);
+    const list = getAllShopTechnicians();
+    const exists = list.some((t) =>
+      String(t.shopCode || '').toUpperCase() === shopCode &&
+      normalizeUserIdentifier(t.identifier) === norm
+    );
+    if (exists) {
+      return { ok: false, error: 'يوجد حساب فني مسجّل بالفعل بهذا البريد أو الرقم داخل المحل' };
+    }
+
+    const salt = makeUserSalt();
+    const passwordHash = await hashUserPassword(password, salt);
+    const tech = {
+      id: 'tech_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      shopCode,
+      name,
+      identifier: identifierRaw,
+      normIdentifier: norm,
+      salt,
+      passwordHash,
+      status: 'active',
+      createdBy,
+      createdAt: new Date().toISOString(),
+      lastLoginAt: null
+    };
+    list.unshift(tech);
+    saveAllShopTechnicians(list);
+    return { ok: true, tech };
+  }
+
+  function toggleShopTechnicianStatus(techId) {
+    const list = getAllShopTechnicians();
+    const idx = list.findIndex((t) => t.id === techId);
+    if (idx < 0) return null;
+    list[idx].status = list[idx].status === 'suspended' ? 'active' : 'suspended';
+    saveAllShopTechnicians(list);
+    return list[idx];
+  }
+
+  async function resetShopTechnicianPassword(techId, newPassword) {
+    const pass = String(newPassword || '');
+    if (pass.length < 6) return { ok: false, error: 'كلمة المرور يجب ألا تقل عن 6 أحرف أو أرقام' };
+    const list = getAllShopTechnicians();
+    const idx = list.findIndex((t) => t.id === techId);
+    if (idx < 0) return { ok: false, error: 'لم يتم العثور على حساب الفني' };
+    const salt = makeUserSalt();
+    list[idx].salt = salt;
+    list[idx].passwordHash = await hashUserPassword(pass, salt);
+    saveAllShopTechnicians(list);
+    return { ok: true, tech: list[idx] };
+  }
+
+  function deleteShopTechnicianAccount(techId) {
+    const list = getAllShopTechnicians().filter((t) => t.id !== techId);
+    saveAllShopTechnicians(list);
+    return list;
+  }
+
+  async function authenticateShopTechnician(payload) {
+    const shopCode = String((payload && payload.shopCode) || '').trim().toUpperCase();
+    const identifier = String((payload && payload.identifier) || '').trim();
+    const password = String((payload && payload.password) || '');
+
+    if (!shopCode || !identifier || !password) {
+      return { ok: false, error: 'يرجى إدخال كود المحل وبيانات الدخول وكلمة المرور التي أنشأها لك صاحب المحل' };
+    }
+
+    const norm = normalizeUserIdentifier(identifier);
+    const list = getAllShopTechnicians();
+    const idx = list.findIndex((t) =>
+      String(t.shopCode || '').toUpperCase() === shopCode &&
+      (normalizeUserIdentifier(t.identifier) === norm || (t.normIdentifier && t.normIdentifier === norm))
+    );
+    if (idx < 0) {
+      return { ok: false, error: 'لا يوجد حساب فني معتمد بهذه البيانات في هذا المحل — اطلب من صاحب المحل إنشاء حساب لك من الإعدادات' };
+    }
+    const tech = list[idx];
+    if (tech.status === 'suspended') {
+      return { ok: false, error: 'تم إيقاف حساب هذا الفني مؤقتاً من قِبل صاحب المحل' };
+    }
+    const hash = await hashUserPassword(password, tech.salt || '');
+    const Sec = global.SiyanatiSecurity;
+    const matched = (Sec && typeof Sec.safeEqual === 'function')
+      ? Sec.safeEqual(hash, tech.passwordHash || '')
+      : (hash === tech.passwordHash);
+    if (!matched) {
+      return { ok: false, error: 'كلمة المرور غير صحيحة — يرجى مراجعة صاحب المحل' };
+    }
+    list[idx].lastLoginAt = new Date().toISOString();
+    saveAllShopTechnicians(list);
+    return {
+      ok: true,
+      user: {
+        id: tech.id,
+        role: 'tech',
+        roles: ['tech'],
+        name: tech.name,
+        identifier: tech.identifier,
+        phone: tech.identifier.includes('@') ? '' : tech.identifier,
+        email: tech.identifier.includes('@') ? tech.identifier : '',
+        shopCode: tech.shopCode
+      }
+    };
+  }
+
+  // ==================== GEMINI AI CONFIGURATION ====================
+  const LS_GEMINI_CFG_KEY = 'siyanati_gemini_cfg_v1';
+
+  function getGeminiConfig() {
+    try {
+      const raw = localStorage.getItem(LS_GEMINI_CFG_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            apiKey: String(parsed.apiKey || '').trim(),
+            model: String(parsed.model || 'gemini-helium').trim() || 'gemini-helium'
+          };
+        }
+      }
+    } catch (e) {}
+    return { apiKey: '', model: 'gemini-helium' };
+  }
+
+  function saveGeminiConfig(cfg) {
+    const clean = {
+      apiKey: String((cfg && cfg.apiKey) || '').trim(),
+      model: String((cfg && cfg.model) || 'gemini-helium').trim() || 'gemini-helium'
+    };
+    try {
+      localStorage.setItem(LS_GEMINI_CFG_KEY, JSON.stringify(clean));
+    } catch (e) {}
+    return clean;
+  }
+
   global.SiyanatiDB = {
     STATUSES,
     DEVICE_TYPES,
@@ -1764,6 +2037,9 @@
     getCountryProfile,
     getPlanPricing,
     PLANS_CATALOG,
+    CUSTOMER_PLANS_CATALOG,
+    getCustomerPlan,
+    getCustomerPlanPricing,
     AD_PACKAGES,
     AD_CTA_TYPES,
     AD_AUDIENCES,
@@ -1790,6 +2066,15 @@
     registerUserAccount,
     authenticateUserAccount,
     deleteUserAccount,
+    updateUserCustomerPlan,
+    getShopTechnicians,
+    createShopTechnicianAccount,
+    toggleShopTechnicianStatus,
+    resetShopTechnicianPassword,
+    deleteShopTechnicianAccount,
+    authenticateShopTechnician,
+    getGeminiConfig,
+    saveGeminiConfig,
     getInventory,
     saveInventoryItem,
     deleteInventoryItem,

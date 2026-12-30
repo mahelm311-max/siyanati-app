@@ -2,6 +2,7 @@
   'use strict';
 
   const DB = global.SiyanatiDB;
+  const Gemini = global.SiyanatiGemini;
   const Cloud = global.SiyanatiCloud;
   const Security = global.SiyanatiSecurity;
   const I18n = global.SiyanatiI18n;
@@ -135,6 +136,14 @@
       totalSec: 0,
       muted: true
     },
+    gemini: {
+      open: false,
+      loading: false,
+      showConfig: false,
+      draftInput: '',
+      messages: []
+    },
+    custPlanSelectedId: '',
     admin: {
       view: 'closed', // closed | login | verify | dashboard
       activeDevId: '',
@@ -1152,14 +1161,9 @@
 
   function renderInventorySubTab(cur) {
     const effPlan = getEffectivePlan();
-    if (effPlan === 'free') {
-      return renderProUltraLockCard(
-        'المخزن الكامل ومتجر البضاعة (بيع وشراء)',
-        'المخزن حصري لباقة PRO (حتى 30 صنف) وباقة ULTRA (عدد غير محدود ∞). أضف كامل بضاعتك مقسومة لنصّين (معروض للبيع للعملاء + غير معروض للصيانة)، وتابع البيع والشراء والربح الفوري!'
-      );
-    }
+    const isFree = effPlan === 'free';
     const isUltra = effPlan === 'center';
-    const invLimit = isUltra ? Infinity : ((state.settings && state.settings.proInventoryLimit) || 30);
+    const invLimit = isUltra ? Infinity : (isFree ? 100 : ((state.settings && state.settings.proInventoryLimit) || 30));
     const allItems = DB.getInventory();
     const txs = DB.getInventoryTransactions();
     const orders = DB.getStoreOrders();
@@ -1182,10 +1186,19 @@
     const pct = Number.isFinite(invLimit) ? Math.min(100, Math.round((allItems.length / invLimit) * 100)) : 0;
 
     const editingItem = state.invEditingId ? allItems.find((x) => x.id === state.invEditingId) : null;
-    const view = state.invView || 'split';
+    const view = state.invView || (isFree ? 'internal' : 'split');
+    const defaultForSale = !isFree && (!editingItem || Boolean(editingItem.forSale));
 
     return `
-      ${!isUltra ? `
+      ${isFree ? `
+        <div class="plan-banner" onclick="SiyanatiApp.openCheckout('shop')">
+          <div class="plan-banner-top">
+            <span>🔧 الباقة المجانية: <strong>المخزن الداخلي (غير المعروض للبيع) مفتوح مجاناً</strong></span>
+            <span class="plan-upgrade-link">👑 رقّي لفتح المعروض للبيع للعملاء ⬅️</span>
+          </div>
+          <div class="exp-meta">قائمة البضاعة المعروضة للبيع ومتجر العملاء متاحة حصرياً في الباقات المدفوعة (PRO / ULTRA).</div>
+        </div>
+      ` : (!isUltra ? `
         <div class="plan-banner" onclick="SiyanatiApp.setTab('settings')">
           <div class="plan-banner-top">
             <span>مخزن باقة PRO: <strong>${allItems.length} / ${invLimit}</strong> صنف</span>
@@ -1193,9 +1206,9 @@
           </div>
           <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
         </div>
-      ` : ''}
+      ` : '')}
 
-      ${pendingOrders.length ? `
+      ${!isFree && pendingOrders.length ? `
         <div class="plan-banner" style="border-color:rgba(74,222,155,0.45);background:rgba(74,222,155,0.09)" onclick="SiyanatiApp.setInvView('orders')">
           <div class="plan-banner-top">
             <span>🛒 لديك <strong>${pendingOrders.length} طلب شراء جديد</strong> من عملاء المتجر!</span>
@@ -1215,12 +1228,12 @@
 
       <div class="kpi-grid">
         <div class="kpi-card kpi-green">
-          <div class="kpi-num">${totalForSaleCount}</div>
-          <div class="kpi-label">🛍️ معروض للبيع للعميل</div>
+          <div class="kpi-num">${isFree ? '🔒' : totalForSaleCount}</div>
+          <div class="kpi-label">🛍️ معروض للبيع ${isFree ? '(مدفوعة)' : 'للعميل'}</div>
         </div>
         <div class="kpi-card kpi-amber">
           <div class="kpi-num">${totalInternalCount}</div>
-          <div class="kpi-label">🔒 غير معروض (داخلي)</div>
+          <div class="kpi-label">🔧 غير معروض (مجاني)</div>
         </div>
         <div class="kpi-card kpi-teal">
           <div class="kpi-num">${totalBuyVal.toLocaleString('ar-EG')}</div>
@@ -1234,9 +1247,9 @@
 
       <div class="inv-mode-tabs">
         <button type="button" class="inv-mode-tab ${view === 'split' ? 'active' : ''}" onclick="SiyanatiApp.setInvView('split')">📦 القسمين معاً</button>
-        <button type="button" class="inv-mode-tab ${view === 'for_sale' ? 'active' : ''}" onclick="SiyanatiApp.setInvView('for_sale')">🛍️ معروض للبيع (${totalForSaleCount})</button>
-        <button type="button" class="inv-mode-tab ${view === 'internal' ? 'active' : ''}" onclick="SiyanatiApp.setInvView('internal')">🔒 غير معروض (${totalInternalCount})</button>
-        <button type="button" class="inv-mode-tab ${view === 'orders' ? 'active' : ''}" onclick="SiyanatiApp.setInvView('orders')">🛒 طلبات (${pendingOrders.length})</button>
+        <button type="button" class="inv-mode-tab ${view === 'internal' ? 'active' : ''}" onclick="SiyanatiApp.setInvView('internal')">🔧 غير معروض — مجاني (${totalInternalCount})</button>
+        <button type="button" class="inv-mode-tab ${view === 'for_sale' ? 'active' : ''}" onclick="SiyanatiApp.setInvView('for_sale')">🛍️ معروض للبيع ${isFree ? '👑' : `(${totalForSaleCount})`}</button>
+        <button type="button" class="inv-mode-tab ${view === 'orders' ? 'active' : ''}" onclick="SiyanatiApp.setInvView('orders')">🛒 طلبات ${isFree ? '👑' : `(${pendingOrders.length})`}</button>
         <button type="button" class="inv-mode-tab ${view === 'log' ? 'active' : ''}" onclick="SiyanatiApp.setInvView('log')">📜 بيع وشراء (${txs.length})</button>
       </div>
 
@@ -1248,15 +1261,15 @@
           </div>
           <form onsubmit="SiyanatiApp.addInventoryItem(event)">
             <div class="inv-split-choice">
-              <label class="inv-radio-card ${(!editingItem || editingItem.forSale) ? 'selected' : ''}">
-                <input type="radio" name="forSale" value="1" ${(!editingItem || editingItem.forSale) ? 'checked' : ''} onchange="SiyanatiApp.syncInvRadio(this)">
-                <strong>🛍️ بضاعة معروضة للبيع</strong>
-                <span>تظهر للعملاء في متجر محلك فور اختيار المحل</span>
+              <label class="inv-radio-card ${defaultForSale ? 'selected' : ''} ${isFree ? 'is-locked-plan' : ''}">
+                <input type="radio" name="forSale" value="1" ${defaultForSale ? 'checked' : ''} ${isFree ? 'disabled' : ''} onchange="SiyanatiApp.syncInvRadio(this)">
+                <strong>🛍️ بضاعة معروضة للبيع ${isFree ? '<span class="mini-pill warn">👑 باقة مدفوعة</span>' : ''}</strong>
+                <span>${isFree ? 'متاح عند الترقية لباقة PRO أو ULTRA لعرض منتجاتك للعملاء' : 'تظهر للعملاء في متجر محلك فور اختيار المحل'}</span>
               </label>
-              <label class="inv-radio-card ${(editingItem && !editingItem.forSale) ? 'selected' : ''}">
-                <input type="radio" name="forSale" value="0" ${(editingItem && !editingItem.forSale) ? 'checked' : ''} onchange="SiyanatiApp.syncInvRadio(this)">
-                <strong>🔒 غير معروضة للبيع</strong>
-                <span>قطع غيار ومخزون داخلي للصيانة (مخفي عن العميل)</span>
+              <label class="inv-radio-card ${!defaultForSale ? 'selected' : ''}">
+                <input type="radio" name="forSale" value="0" ${!defaultForSale ? 'checked' : ''} onchange="SiyanatiApp.syncInvRadio(this)">
+                <strong>🔧 غير معروضة للبيع (مجانية ✓)</strong>
+                <span>قطع غيار ومخزون داخلي للصيانة (متاح مجاناً — مخفي عن العميل)</span>
               </label>
             </div>
 
@@ -1287,7 +1300,7 @@
 
             <div class="form-grid">
               <div class="field"><label>سعر الشراء عليك (${esc(cur)}) — سري</label><input type="number" min="0" step="any" name="buyPrice" placeholder="0" value="${editingItem ? editingItem.buyPrice : ''}"></div>
-              <div class="field"><label>سعر البيع للعميل (${esc(cur)}) *</label><input type="number" min="0" step="any" name="sellPrice" required placeholder="0" value="${editingItem ? editingItem.sellPrice : ''}"></div>
+              <div class="field"><label>سعر البيع / التركيب (${esc(cur)}) *</label><input type="number" min="0" step="any" name="sellPrice" required placeholder="0" value="${editingItem ? editingItem.sellPrice : ''}"></div>
             </div>
 
             <div class="form-grid">
@@ -1306,7 +1319,7 @@
               <input type="text" name="description" placeholder="مواصفات، ألوان متوفرة، ملاحظات..." value="${esc(editingItem ? editingItem.description : '')}">
             </div>
 
-            <button type="submit" class="btn btn-primary btn-block">${editingItem ? '💾 حفظ تعديلات المنتج' : '+ إضافة للمخزن'}</button>
+            <button type="submit" class="btn btn-primary btn-block">${editingItem ? '💾 حفظ تعديلات المنتج' : (isFree ? '+ إضافة للمخزن الداخلي (غير المعروض)' : '+ إضافة للمخزن')}</button>
           </form>
         </div>
 
@@ -1322,9 +1335,15 @@
               <div class="section-title" style="margin:0">🛍️ النصف الأول: البضاعة المعروضة للبيع (${forSaleItems.length})</div>
               <div class="exp-meta">تظهر هذه المنتجات للعملاء فوراً عند اختيار محلك من الصفحة الرئيسية للعميل (بسعر البيع فقط بدون سعر الشراء)</div>
             </div>
-            <button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.previewMyStorefront()">👁️ معاينة كعميل</button>
+            ${!isFree ? `<button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.previewMyStorefront()">👁️ معاينة كعميل</button>` : `<span class="mini-pill warn">👑 باقة مدفوعة</span>`}
           </div>
-          ${forSaleItems.length === 0 ? '<div class="muted-note">لا توجد بضاعة معروضة للبيع حالياً — أضف منتجاتك أو انقل أصنافاً من المخزن الداخلي.</div>' : forSaleItems.map((it) => renderInventoryCardItem(it, cur)).join('')}
+          ${isFree ? `
+            <div class="pro-lock-inline">
+              <strong>🔒 قائمة البضاعة المعروضة للبيع متاحة في الباقات المدفوعة فقط (PRO / ULTRA)</strong>
+              <p class="muted-note">يمكنك إدارة مخزنك الداخلي غير المعروض للبيع مجاناً بالكامل، وعند الترقية لباقة PRO أو ULTRA ينفتح متجرك للعملاء فوراً مع 3 أيام تجربة مجانية!</p>
+              <button type="button" class="btn btn-primary btn-sm" onclick="SiyanatiApp.openCheckout('shop')">👑 ترقية الباقة وفتح متجر البيع</button>
+            </div>
+          ` : (forSaleItems.length === 0 ? '<div class="muted-note">لا توجد بضاعة معروضة للبيع حالياً — أضف منتجاتك أو انقل أصنافاً من المخزن الداخلي.</div>' : forSaleItems.map((it) => renderInventoryCardItem(it, cur)).join(''))}
         </div>
       ` : ''}
 
@@ -1332,8 +1351,8 @@
         <div class="card-block inv-half-card inv-half-internal">
           <div class="inv-half-head">
             <div>
-              <div class="section-title" style="margin:0">🔒 النصف الثاني: البضاعة غير المعروضة للبيع (${internalItems.length})</div>
-              <div class="exp-meta">مخزون خاص بالمحل وقطع غيار الصيانة — مخفية تماماً عن العملاء ولا تظهر في واجهة المتجر</div>
+              <div class="section-title" style="margin:0">🔧 النصف الثاني: البضاعة غير المعروضة للبيع (${internalItems.length})</div>
+              <div class="exp-meta">مخزون خاص بالمحل وقطع غيار الصيانة — متاح مجاناً في جميع الباقات ومخفي تماماً عن العملاء</div>
             </div>
           </div>
           ${internalItems.length === 0 ? '<div class="muted-note">لا توجد أصناف في المخزن الداخلي غير المعروض حالياً.</div>' : internalItems.map((it) => renderInventoryCardItem(it, cur)).join('')}
@@ -2012,10 +2031,30 @@
             <input type="text" name="workingHours" value="${esc(s.workingHours)}">
           </div>
           <div class="field">
-            <label>أسماء الفنيين (افصل بينهم بفاصلة ,)</label>
+            <label>أسماء الفنيين (لإسناد التذاكر — افصل بينهم بفاصلة ,)</label>
             <input type="text" name="technicians" value="${esc((s.technicians || []).join(', '))}">
           </div>
-          <div class="field">
+          <div class="optional-docs-box">
+            <div class="optional-docs-head">
+              <strong>📄 بيانات المحل الرسمية (اختيارية)</strong>
+              <span class="mini-pill">اختياري — تمنح محلك شارة «محل موثّق رسمياً»</span>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label>رقم السجل التجاري (اختياري)</label>
+                <input type="text" name="commercialReg" dir="ltr" placeholder="اختياري" value="${esc(s.commercialReg || '')}">
+              </div>
+              <div class="field">
+                <label>رقم البطاقة الضريبية (اختياري)</label>
+                <input type="text" name="taxCard" dir="ltr" placeholder="اختياري" value="${esc(s.taxCard || '')}">
+              </div>
+            </div>
+            <div class="field" style="margin-bottom:0">
+              <label>رقم الترخيص البلدي / النشاط (اختياري)</label>
+              <input type="text" name="businessLicense" dir="ltr" placeholder="اختياري" value="${esc(s.businessLicense || '')}">
+            </div>
+          </div>
+          <div class="field mt-10">
             <label>شروط الصيانة (تظهر أسفل الإيصال)</label>
             <textarea name="terms" rows="3">${esc(s.terms)}</textarea>
           </div>
@@ -2029,6 +2068,51 @@
           </div>
           <button type="submit" class="btn btn-primary btn-block">💾 حفظ إعدادات المحل</button>
         </form>
+      </div>
+
+      <div class="card-block">
+        <div class="section-title">👨‍🔧 إدارة حسابات الفنيين (دخول الفنيين للورشة)</div>
+        <p class="muted-note">لا يمكن لأي فني إنشاء حساب لنفسه — يجب أن تنشئ له حساباً من هنا ليدخل به بكود المحل <strong dir="ltr">${esc(s.shopCode || 'SH-1001')}</strong> وبياناته.</p>
+        <form onsubmit="SiyanatiApp.ownerCreateTechAccount(event)" class="tech-create-form">
+          <div class="form-grid">
+            <div class="field">
+              <label>اسم الفني *</label>
+              <input type="text" name="techName" required minlength="2" placeholder="مثال: م. كريم أحمد">
+            </div>
+            <div class="field">
+              <label>البريد الإلكتروني أو رقم الموبايل للفني *</label>
+              <input type="text" name="techIdentifier" required dir="ltr" placeholder="tech@shop.com / 010xxxxxxxx">
+            </div>
+          </div>
+          <div class="field">
+            <label>كلمة مرور دخول الفني (6 أحرف أو أرقام على الأقل) *</label>
+            <input type="password" name="techPassword" required minlength="6" dir="ltr" autocomplete="new-password" placeholder="أدخل كلمة مرور قوية للفني">
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">+ إنشاء حساب فني معتمد</button>
+        </form>
+        ${(() => {
+          const shopTechs = DB.getShopTechnicians(s.shopCode || 'SH-1001');
+          if (!shopTechs.length) {
+            return '<div class="muted-note mt-10">لم يتم إنشاء حسابات فنيين لهذا المحل بعد.</div>';
+          }
+          return `
+            <div class="expense-list mt-10">
+              ${shopTechs.map((tk) => `
+                <div class="expense-item">
+                  <div>
+                    <div class="exp-title">🔧 ${esc(tk.name)} <span class="mini-pill ${tk.status === 'suspended' ? 'danger' : 'ok'}">${tk.status === 'suspended' ? 'موقوف' : 'نشط'}</span></div>
+                    <div class="exp-meta" dir="ltr">${esc(tk.identifier)} • كود المحل: ${esc(tk.shopCode)}</div>
+                  </div>
+                  <div class="btn-row" style="gap:5px;flex-shrink:0">
+                    <button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.ownerToggleTechAccount('${esc(tk.id)}')">${tk.status === 'suspended' ? 'تفعيل' : 'إيقاف'}</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.ownerResetTechPassword('${esc(tk.id)}')" title="تغيير كلمة المرور">🔑</button>
+                    <button type="button" class="icon-del-btn" onclick="SiyanatiApp.ownerDeleteTechAccount('${esc(tk.id)}')" title="حذف الحساب">🗑️</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        })()}
       </div>
 
       <div class="card-block">
@@ -2832,6 +2916,160 @@
     `;
   }
 
+  function getActiveCustomerPlanId() {
+    if (state.authUser && state.authUser.customerPlan) return state.authUser.customerPlan;
+    try {
+      return localStorage.getItem('siyanati_guest_cust_plan') || 'cust_free';
+    } catch (e) {
+      return 'cust_free';
+    }
+  }
+
+  function renderCustomerPlansAndRecommendations(allShops, countryIso, cur) {
+    const isEn = Boolean(I18n && I18n.isEn());
+    const activePlanId = getActiveCustomerPlanId();
+    const activePlan = DB.getCustomerPlan(activePlanId);
+    const hasPlus = activePlanId === 'cust_plus' || activePlanId === 'cust_vip';
+    const isVip = activePlanId === 'cust_vip';
+
+    // Smart recommended shops (ranked by rating + active storefront products + verified docs)
+    const rankedShops = (allShops || []).slice().map((sh) => {
+      const code = String(sh.shopCode || 'SH-1001').toUpperCase();
+      const prods = getShopStoreProductsForPortal(code);
+      const isVerified = Boolean(sh.isLocal && state.settings && (state.settings.commercialReg || state.settings.taxCard || state.settings.businessLicense));
+      const score = (Number(sh.ratingAvg) || 4.0) * 20 + Math.min(20, prods.length * 3) + (isVerified ? 10 : 0);
+      return Object.assign({}, sh, { _code: code, _prods: prods, _verified: isVerified, _score: score });
+    }).sort((a, b) => b._score - a._score);
+
+    const recommendedProducts = [];
+    rankedShops.forEach((sh) => {
+      (sh._prods || []).filter((p) => Number(p.qty) > 0).slice(0, 4).forEach((p) => {
+        recommendedProducts.push(Object.assign({}, p, { _shopName: sh.shopName, _shopCode: sh._code, _cur: sh.currency || cur }));
+      });
+    });
+
+    const activeVipPromoAds = DB.getAds().filter((a) => a.status === 'approved' && a.promoCode);
+    const vipPassCode = 'VIP-' + String((state.authUser && state.authUser.id) || 'PASS').slice(-4).toUpperCase();
+
+    return `
+      <div class="portal-hero cust-plan-hero">
+        <div class="portal-badge">${isEn ? 'Ultra-Affordable Customer Plans 💎' : 'باقات العملاء الاقتصادية 💎'}</div>
+        <h2 style="font-size:17px">${isEn ? 'Smart Suggestions, Deals & Extra Features' : 'اقتراحات ذكية، توصيات، وميزات إضافية للعملاء'}</h2>
+        <p>${isEn
+          ? `Your current plan: <strong>${esc(activePlan.nameEn)}</strong>. Upgrade for a tiny monthly fee to unlock smart shop suggestions, deal recommendations, and VIP perks!`
+          : `باقتك الحالية: <strong>${esc(activePlan.name)}</strong>. اختر باقة اقتصادية رخيصة جداً لفتح التوصيات الذكية والاقتراحات والميزات الإضافية!`}</p>
+      </div>
+
+      ${hasPlus ? `
+        <div class="card-block cust-recs-hub">
+          <div class="section-title" style="justify-content:space-between">
+            <span>✨ ${isEn ? 'Your Smart Recommendations & Extra Features' : 'مركز التوصيات والاقتراحات الذكية الخاص بك'}</span>
+            <span class="mini-pill ${isVip ? 'sale-pill' : 'ok'}">${esc(isEn ? activePlan.badgeEn : activePlan.badge)}</span>
+          </div>
+
+          ${isVip ? `
+            <div class="cust-vip-pass-box">
+              <div>
+                <div class="exp-meta">⚡ ${isEn ? 'Fast-Track VIP Check-in Pass' : 'بطاقة أولوية الفحص والاستلام (VIP Pass)'}</div>
+                <strong dir="ltr" style="font-size:17px;color:var(--gold-light)">${esc(vipPassCode)}</strong>
+                <div class="exp-meta">${isEn ? 'Show this pass at any partner repair center for priority inspection.' : 'أظهر هذه البطاقة لأي مركز صيانة للحصول على أولوية الفحص والاستلام.'}</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="SiyanatiApp.openGemini('${isEn ? 'Estimate repair cost and best maintenance tips for my device' : 'قدّر لي تكلفة الصيانة وقدم لي توصيات للحفاظ على جهازي'}')">✨ ${isEn ? 'Gemini VIP Advisor' : 'مستشار Gemini VIP'}</button>
+            </div>
+          ` : ''}
+
+          <div class="cust-rec-subhead">🏆 ${isEn ? 'Top Recommended Repair Shops For You' : 'أفضل المحلات المقترحة لك (الأعلى تقييماً وموثوقية)'}</div>
+          ${rankedShops.length === 0 ? `<div class="muted-note">${isEn ? 'No registered shops yet.' : 'لا توجد محلات مسجلة بعد — ستظهر الاقتراحات تلقائياً فور تسجيل المحلات.'}</div>` : `
+            <div class="cust-rec-list">
+              ${rankedShops.slice(0, 3).map((sh, i) => `
+                <div class="cust-rec-row">
+                  <div>
+                    <div class="exp-title">#${i + 1} 🏪 ${esc(sh.shopName)} ${sh._verified ? '<span class="mini-pill ok">✓ موثّق رسمياً</span>' : ''}</div>
+                    <div class="exp-meta">📍 ${esc(sh.city || '—')} • ⭐ ${Math.round(((Number(sh.ratingAvg) || 0) / 5) * 100)}% • 🛍️ ${sh._prods.length} ${isEn ? 'items' : 'منتج'}</div>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.selectPortalShop('${esc(sh._code)}', 'menu')">${isEn ? 'Open' : 'فتح المحل'}</button>
+                </div>
+              `).join('')}
+            </div>
+          `}
+
+          <div class="cust-rec-subhead mt-10">🎯 ${isEn ? 'Recommended Storefront Deals & Accessories' : 'توصيات أفضل المنتجات والعروض المتاحة لك الآن'}</div>
+          ${recommendedProducts.length === 0 ? `<div class="muted-note">${isEn ? 'No storefront products listed yet.' : 'لا توجد منتجات معروضة للبيع حالياً — ستظهر أفضل العروض المقترحة لك هنا تلقائياً.'}</div>` : `
+            <div class="cust-rec-list">
+              ${recommendedProducts.slice(0, 4).map((p) => `
+                <div class="cust-rec-row">
+                  <div>
+                    <div class="exp-title">🛍️ ${esc(p.name)}</div>
+                    <div class="exp-meta">🏪 ${esc(p._shopName)} • <strong style="color:var(--gold-light)">${Number(p.sellPrice || 0).toLocaleString('ar-EG')} ${esc(p._cur)}</strong> ${p.warranty ? '• 🛡️ ' + esc(p.warranty) : ''}</div>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="SiyanatiApp.selectPortalShop('${esc(p._shopCode)}', 'store')">${isEn ? 'View' : 'تصفح'}</button>
+                </div>
+              `).join('')}
+            </div>
+          `}
+
+          ${isVip && activeVipPromoAds.length ? `
+            <div class="cust-rec-subhead mt-10">🎟️ ${isEn ? 'Exclusive VIP Discount Codes' : 'أكواد الخصم الحصرية النشطة لعملاء VIP'}</div>
+            <div class="cust-rec-list">
+              ${activeVipPromoAds.slice(0, 3).map((ad) => `
+                <div class="cust-rec-row">
+                  <div>
+                    <div class="exp-title">${esc(ad.title)}</div>
+                    <div class="exp-meta">${esc(ad.advertiserName)}</div>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="SiyanatiApp.copyText('${esc(ad.promoCode)}')" dir="ltr">🎟️ ${esc(ad.promoCode)} 📋</button>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          <div class="cust-rec-subhead mt-10">🔔 ${isEn ? 'Smart Device Care & Warranty Tips' : 'تنبيهات وتوصيات ذكية للحفاظ على جهازك وضمانك'}</div>
+          <div class="cust-tips-grid">
+            <div class="cust-tip-pill">🔋 ${isEn ? 'Keep battery charge between 20%–85% for 2x lifespan.' : 'اشحن البطارية بين 20% و 85% لإطالة عمرها للضعف.'}</div>
+            <div class="cust-tip-pill">🛡️ ${isEn ? 'Always verify your 4-digit Pickup PIN before device handover.' : 'تأكد دائماً من اختبار جهازك قبل تسليم كود الاستلام السري.'}</div>
+            <div class="cust-tip-pill">✨ ${isEn ? 'Need instant fault advice? Ask Gemini AI anytime!' : 'تحتاج تشخيصاً سريعاً لأي عطل؟ اسأل مساعد Gemini مجاناً في أي وقت!'}</div>
+          </div>
+        </div>
+      ` : `
+        <div class="card-block pro-lock-inline" style="margin-bottom:12px">
+          <strong>💡 ${isEn ? 'Unlock Smart Suggestions & Recommendations for a Tiny Fee!' : 'افتح الاقتراحات والتوصيات الذكية بسعر رمزي جداً!'}</strong>
+          <p class="muted-note">${isEn ? 'Choose Customer Plus or VIP below to immediately unlock top-rated shop suggestions, best product deals, shop comparison, and VIP Priority Pass.' : 'اختر باقة العميل بلس أو VIP بالأسفل لتفعيل اقتراحات أفضل المحلات، توصيات العروض، مقارنة المحلات، وبطاقة أولوية الاستلام VIP فوراً!'}</p>
+        </div>
+      `}
+
+      <div class="card-block">
+        <div class="section-title">💎 ${isEn ? 'Choose Your Customer Plan (Super Affordable)' : 'اختر باقة العميل المناسبة لك (أسعار رمزية جداً)'}</div>
+        <div class="ad-packages-grid">
+          ${DB.CUSTOMER_PLANS_CATALOG.map((pl) => {
+            const pr = DB.getCustomerPlanPricing(pl.id, countryIso);
+            const isActive = activePlanId === pl.id;
+            const feats = isEn ? pl.featuresEn : pl.features;
+            return `
+              <div class="ad-pkg-card ${isActive ? 'selected' : ''} ${pl.vip ? 'vip-pkg' : ''}">
+                <div class="ad-pkg-head">
+                  <strong>${esc(isEn ? pl.nameEn : pl.name)}</strong>
+                  <span class="mini-pill ${isActive ? 'sale-pill' : (pl.vip ? 'warn' : 'ok')}">${isActive ? (isEn ? 'Active ✓' : 'باقتك الحالية ✓') : esc(isEn ? pl.badgeEn : pl.badge)}</span>
+                </div>
+                <div class="ad-pkg-price">
+                  ${pr.price === 0 ? (isEn ? 'Free' : 'مجاناً') : `${pr.price} ${esc(pr.currency)}`}
+                  <span>${pr.price === 0 ? '' : (isEn ? '/ month' : '/ شهرياً')}</span>
+                </div>
+                <ul class="ad-pkg-feats">
+                  ${feats.map((f) => `<li>${esc(f)}</li>`).join('')}
+                </ul>
+                <button type="button" class="btn ${isActive ? 'btn-outline' : 'btn-primary'} btn-sm btn-block mt-10" onclick="SiyanatiApp.activateCustomerPlan('${pl.id}')">
+                  ${isActive
+                    ? (isEn ? '✓ Current Plan' : '✓ مفعّلة حالياً')
+                    : (pr.price === 0 ? (isEn ? 'Switch to Free' : 'التبديل للمجانية') : (isEn ? '✨ Activate Plan Now' : '✨ تفعيل الباقة وفتح التوصيات الآن'))}
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
   function renderCustomerPortal() {
     const cur = state.settings.currency || 'ج.م';
     const countryIso = state.settings.countryIso || DB.detectCountryOffline();
@@ -2839,17 +3077,25 @@
     const dialPrefix = prof.dial ? '+' + prof.dial : '+';
     const store = syncCurrentShopToAdminRegistry();
     const allShops = store.shops || [];
+    const activeCustPlan = DB.getCustomerPlan(getActiveCustomerPlanId());
 
     const switcherHtml = `
-      <div class="portal-dual-tabs">
+      <div class="portal-dual-tabs portal-triple-tabs">
         <button type="button" class="portal-dual-tab ${state.portalTab === 'shops' ? 'active' : ''}" onclick="SiyanatiApp.setPortalTab('shops')">
-          🏪 دليل المحلات والتقييمات
+          🏪 دليل المحلات
         </button>
         <button type="button" class="portal-dual-tab ${state.portalTab === 'track' ? 'active' : ''}" onclick="SiyanatiApp.setPortalTab('track')">
-          ⏱️ متابعة جهازي والوقت
+          ⏱️ متابعة جهازي
+        </button>
+        <button type="button" class="portal-dual-tab ${state.portalTab === 'plans' ? 'active' : ''}" onclick="SiyanatiApp.setPortalTab('plans')">
+          💎 باقاتي والتوصيات ${activeCustPlan.id !== 'cust_free' ? '✨' : ''}
         </button>
       </div>
     `;
+
+    if (state.portalTab === 'plans') {
+      return `${switcherHtml}${renderCustomerPlansAndRecommendations(allShops, countryIso, cur)}`;
+    }
 
     if (state.portalTab === 'shops') {
       return `${switcherHtml}${renderCustomerShopsDirectory()}`;
@@ -3171,6 +3417,120 @@
     `;
     modal.classList.add('open');
     if (I18n) I18n.applyToDom(modal);
+  }
+
+  function getActiveRoleForGemini() {
+    if (state.admin.view !== 'closed') return 'owner';
+    if (state.tab === 'ads') return 'advertiser';
+    if (state.tab === 'portal') return 'customer';
+    if (state.onboarding.active) return state.onboarding.authRole || 'customer';
+    return state.role || 'customer';
+  }
+
+  function formatGeminiText(text) {
+    return esc(String(text || ''))
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\n/g, '<br>');
+  }
+
+  function renderGeminiModal() {
+    const modal = document.getElementById('gemini-modal');
+    if (!modal) return;
+    if (!state.gemini.open) {
+      modal.classList.remove('open');
+      modal.innerHTML = '';
+      return;
+    }
+    const isEn = Boolean(I18n && I18n.isEn());
+    const lang = isEn ? 'en' : 'ar';
+    const role = getActiveRoleForGemini();
+    const cfg = Gemini ? Gemini.getConfig() : { apiKey: '', model: 'gemini-helium' };
+    const hasKey = Boolean(Gemini && Gemini.hasApiKey());
+    const quickPrompts = Gemini ? Gemini.getQuickPrompts(role, lang) : [];
+    const msgs = state.gemini.messages || [];
+
+    modal.innerHTML = `
+      <div class="modal-sheet gemini-modal-sheet">
+        <div class="modal-header gemini-header">
+          <div>
+            <div class="gemini-title-row">
+              <span class="gemini-spark">✨</span>
+              <h3>${isEn ? 'Gemini AI Assistant' : 'مساعد جيمناي الذكي (Gemini AI)'}</h3>
+              <span class="mini-pill ${hasKey ? 'sale-pill' : 'ok'}">${hasKey ? 'Live API • ' + esc(cfg.model) : (isEn ? 'Ready for Everyone' : 'متاح للجميع مجاناً')}</span>
+            </div>
+            <div class="exp-meta">${isEn ? 'Diagnostics • Cost & Time • Recommendations • Ad & WhatsApp Copy' : 'تشخيص الأعطال • تقدير الوقت والتكلفة • توصيات ذكية • صياغة الرسائل والإعلانات'}</div>
+          </div>
+          <div class="btn-row" style="gap:5px">
+            <button type="button" class="icon-pill" onclick="SiyanatiApp.toggleGeminiConfig()" title="${isEn ? 'Gemini API Key Settings' : 'إعداد مفتاح Gemini API'}">⚙️</button>
+            <button type="button" class="modal-close" onclick="SiyanatiApp.closeGemini()">✕</button>
+          </div>
+        </div>
+
+        <div class="modal-body gemini-body">
+          ${state.gemini.showConfig ? `
+            <form class="gemini-config-box" onsubmit="SiyanatiApp.saveGeminiConfigForm(event)">
+              <div class="section-title" style="margin-bottom:6px">🔑 ${isEn ? 'Optional: Connect Your Live Google Gemini API Key' : 'اختياري: ربط مفتاح Google Gemini API المباشر'}</div>
+              <p class="muted-note" style="margin-bottom:8px">${isEn ? 'Works immediately even without a key via the built-in Smart Engine. Add a Gemini API key from Google AI Studio for live gemini-helium responses.' : 'المساعد يعمل فوراً للجميع بدون مفتاح عبر المحرك الذكي المدمج، ويمكنك اختيارياً إدخال مفتاح Gemini API من Google AI Studio لتفعيل نموذج gemini-helium المباشر.'}</p>
+              <div class="form-grid">
+                <div class="field" style="margin-bottom:8px">
+                  <label>${isEn ? 'Gemini API Key (stored locally on your device)' : 'مفتاح Gemini API (يُحفظ محلياً على جهازك فقط)'}</label>
+                  <input type="password" name="apiKey" dir="ltr" placeholder="AIza..." value="${esc(cfg.apiKey)}">
+                </div>
+                <div class="field" style="margin-bottom:8px">
+                  <label>${isEn ? 'Model' : 'النموذج'}</label>
+                  <select name="model">
+                    <option value="gemini-helium" ${cfg.model === 'gemini-helium' ? 'selected' : ''}>gemini-helium (Fast Default)</option>
+                    <option value="gemini-4-neon" ${cfg.model === 'gemini-4-neon' ? 'selected' : ''}>gemini-4-neon (Frontier Fast)</option>
+                    <option value="gemini-4-carbon" ${cfg.model === 'gemini-4-carbon' ? 'selected' : ''}>gemini-4-carbon (Deep Reasoning)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary btn-sm">💾 ${isEn ? 'Save Key' : 'حفظ الإعدادات'}</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.toggleGeminiConfig()">${isEn ? 'Close' : 'إغلاق'}</button>
+              </div>
+            </form>
+          ` : ''}
+
+          <div class="gemini-quick-chips">
+            ${quickPrompts.map((qp) => `
+              <button type="button" class="gemini-chip" onclick="SiyanatiApp.askGeminiQuick('${esc(qp.replace(/'/g, ''))}')">✨ ${esc(qp)}</button>
+            `).join('')}
+          </div>
+
+          <div class="gemini-chat-log" id="gemini-chat-log">
+            ${msgs.length === 0 ? `
+              <div class="gemini-welcome-msg">
+                <div style="font-size:28px;margin-bottom:4px">✨</div>
+                <strong>${isEn ? 'Welcome to Gemini AI inside Siyanati!' : 'أهلاً بك في مساعد جيمناي الذكي داخل صيانتي!'}</strong>
+                <p class="muted-note">${isEn ? 'Tap any quick suggestion above or type your question below.' : 'اضغط على أي اقتراح سريع بالأعلى أو اكتب سؤالك بالأسفل وسأجيبك فوراً.'}</p>
+              </div>
+            ` : msgs.map((m) => `
+              <div class="gemini-msg ${m.sender === 'user' ? 'msg-user' : 'msg-ai'}">
+                <div class="gemini-msg-bubble">
+                  ${m.sender === 'user' ? esc(m.text) : formatGeminiText(m.text)}
+                </div>
+              </div>
+            `).join('')}
+            ${state.gemini.loading ? `
+              <div class="gemini-msg msg-ai">
+                <div class="gemini-msg-bubble">✨ ${isEn ? 'Gemini is thinking...' : 'جاري التحليل عبر جيمناي...'}</div>
+              </div>
+            ` : ''}
+          </div>
+
+          <form class="gemini-input-bar" onsubmit="SiyanatiApp.sendGeminiMessage(event)">
+            <input type="text" id="gemini-prompt-input" name="prompt" required placeholder="${isEn ? 'Ask Gemini anything about repairs, shops, prices, or ads...' : 'اسأل جيمناي عن أي عطل، سعر، توصية، أو رسالة...'}" value="${esc(state.gemini.draftInput || '')}" autocomplete="off">
+            <button type="submit" class="btn btn-primary btn-sm" ${state.gemini.loading ? 'disabled' : ''}>${isEn ? 'Send' : 'إرسال'}</button>
+            ${msgs.length ? `<button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.clearGeminiChat()" title="${isEn ? 'Clear chat' : 'مسح المحادثة'}">🗑️</button>` : ''}
+          </form>
+        </div>
+      </div>
+    `;
+    modal.classList.add('open');
+    const log = document.getElementById('gemini-chat-log');
+    if (log) log.scrollTop = log.scrollHeight;
   }
 
   // ==================== PERMANENT SPONSORED ADS DISPLAY (BOTTOM-LEFT) ====================
@@ -4572,6 +4932,7 @@
               ${Object.values(DB.COUNTRY_PROFILES).map((cp) => `<option value="${cp.code}" ${activeProf.code === cp.code ? 'selected' : ''}>${cp.flag} ${cp.name} (${cp.currency})</option>`).join('')}
             </select>`}
         <div class="ob-topbar-right">
+          <button type="button" class="icon-pill gemini-pill" onclick="SiyanatiApp.openGemini()" title="مساعد جيمناي الذكي / Gemini AI">✨ Gemini</button>
           <button type="button" class="icon-pill lang-pill" onclick="SiyanatiApp.toggleLanguage()" title="تغيير اللغة / Switch Language">${langBtnLabel}</button>
           <button type="button" class="icon-pill" onclick="SiyanatiApp.toggleTheme()" title="تبديل المظهر">${isDark ? '☀️' : '🌙'}</button>
         </div>
@@ -4603,7 +4964,7 @@
               <div class="ob-role-icon">🔧</div>
               <div class="ob-role-body">
                 <strong>أنا فني صيانة</strong>
-                <span>الدخول بكود المحل لاستلام الأجهزة وفحصها وتحديث حالتها والوقت المتبقي</span>
+                <span>تسجيل الدخول بحساب معتمد من صاحب المحل وكود المحل لإدارة الورشة</span>
               </div>
               <span class="ob-arrow">←</span>
             </button>
@@ -4612,7 +4973,7 @@
               <div class="ob-role-icon">⏱️</div>
               <div class="ob-role-body">
                 <strong>أنا عميل — أتابع جهازي وأتصفح المحلات</strong>
-                <span>اختيار المحل المناسب للشراء من متجره أو متابعة الصيانة بالعدّاد المباشر</span>
+                <span>اختيار المحل المناسب للشراء أو المتابعة مع باقات اقتصادية وتوصيات ذكية</span>
               </div>
               <span class="ob-arrow">←</span>
             </button>
@@ -4621,7 +4982,7 @@
               <div class="ob-role-icon">📢</div>
               <div class="ob-role-body">
                 <strong>أعلن معنا — إنشاء إعلان ممول</strong>
-                <span>روّج لنشاطك أو منتجاتك داخل التطبيق بباقات تلقائية واعتماد رسمي خلال ساعة بحد أقصى</span>
+                <span>روّج لنشاطك أو منتجاتك بصور أو فيديو بباقات تلقائية واعتماد رسمي خلال ساعة بحد أقصى</span>
               </div>
               <span class="ob-arrow">←</span>
             </button>
@@ -4629,9 +4990,9 @@
 
           <div class="ob-highlights">
             <span>✓ يعمل بدون إنترنت</span>
-            <span>✓ متجر ومخزن متكامل</span>
+            <span>✓ مساعد Gemini AI للجميع</span>
             <span>✓ استلام وتسليم موثّق</span>
-            <span>✓ عدّاد مباشر للعميل</span>
+            <span>✓ باقات عملاء اقتصادية</span>
           </div>
 
           <div class="ob-discreet-footer">
@@ -4644,33 +5005,41 @@
 
     if (ob.step === 'role_auth') {
       const roleMetaMap = {
-        owner: { icon: '🏪', title: 'واجهة صاحب المحل / المركز', sub: 'سجّل دخولك أو أنشئ حساباً جديداً لإدارة محلك ومخزنك وإيصالاتك.' },
-        tech: { icon: '🔧', title: 'واجهة فني الصيانة', sub: 'سجّل دخولك أو أنشئ حساباً جديداً مع كود المحل للدخول لورشة الصيانة.' },
-        customer: { icon: '⏱️', title: 'واجهة العميل والمتابعة والتسوق', sub: 'سجّل دخولك أو أنشئ حساباً جديداً لمتابعة أجهزتك والشراء من متاجر المحلات.' },
+        owner: { icon: '🏪', title: 'واجهة صاحب المحل / المركز', sub: 'سجّل دخولك أو أنشئ حساباً جديداً بإدخال كافة بياناتك وبيانات المحل للبدء.' },
+        tech: { icon: '🔧', title: 'واجهة فني الصيانة', sub: 'سجّل دخولك باستخدام كود المحل والحساب الذي أنشأه لك صاحب المحل.' },
+        customer: { icon: '⏱️', title: 'واجهة العميل والمتابعة والتسوق', sub: 'سجّل دخولك أو أنشئ حساباً جديداً لمتابعة أجهزتك والشراء وتفعيل التوصيات الذكية.' },
         advertiser: { icon: '📢', title: 'واجهة الإعلانات الممولة', sub: 'سجّل دخولك أو أنشئ حساباً جديداً لإنشاء إعلانك الممول ومتابعة اعتماده.' }
       };
       const rm = roleMetaMap[ob.authRole] || roleMetaMap.customer;
-      const isReg = ob.authMode === 'register';
       const isTech = ob.authRole === 'tech';
+      const isOwner = ob.authRole === 'owner';
+      const isReg = !isTech && ob.authMode === 'register';
       return `
         <div class="ob-wrap">
           ${topBar}
-          <div class="ob-card auth-gate-card">
+          <div class="ob-card auth-gate-card ${isOwner && isReg ? 'owner-reg-wide' : ''}">
             <div class="auth-role-pill">${rm.icon} ${esc(rm.title)}</div>
-            <h2>${isReg ? 'إنشاء حساب جديد' : 'تسجيل الدخول إلى حسابك'}</h2>
+            <h2>${isTech ? 'تسجيل دخول الفني المعتمد' : (isReg ? (isOwner ? 'إنشاء حساب صاحب محل وتسجيل المركز' : 'إنشاء حساب جديد') : 'تسجيل الدخول إلى حسابك')}</h2>
             <p class="muted-note">${esc(rm.sub)}</p>
 
-            <div class="auth-mode-tabs">
-              <button type="button" class="auth-mode-tab ${!isReg ? 'active' : ''}" onclick="SiyanatiApp.obSetAuthMode('login')">🔑 لديّ حساب — تسجيل الدخول</button>
-              <button type="button" class="auth-mode-tab ${isReg ? 'active' : ''}" onclick="SiyanatiApp.obSetAuthMode('register')">✨ إنشاء حساب جديد</button>
-            </div>
+            ${isTech ? `
+              <div class="ad-sla-confirm-note" style="margin:10px 0 14px">
+                <strong>🔒 تنبيه هام للفنيين:</strong> لا يمكن للفني إنشاء حساب جديد بنفسه. يجب أن يقوم <strong>صاحب المحل</strong> بإنشاء حسابك من داخل «إعدادات المحل ← إدارة حسابات الفنيين» وتزويدك بكود المحل وبيانات الدخول.
+              </div>
+            ` : `
+              <div class="auth-mode-tabs">
+                <button type="button" class="auth-mode-tab ${!isReg ? 'active' : ''}" onclick="SiyanatiApp.obSetAuthMode('login')">🔑 لديّ حساب — تسجيل الدخول</button>
+                <button type="button" class="auth-mode-tab ${isReg ? 'active' : ''}" onclick="SiyanatiApp.obSetAuthMode('register')">✨ إنشاء حساب جديد</button>
+              </div>
+            `}
 
             ${ob.authError ? `<div class="auth-error-box">⚠️ ${esc(ob.authError)}</div>` : ''}
 
             <form onsubmit="SiyanatiApp.obSubmitRoleAuth(event)" autocomplete="on">
               ${isReg ? `
+                ${isOwner ? '<div class="auth-section-divider">1. البيانات الشخصية لصاحب المحل (مطلوبة)</div>' : ''}
                 <div class="field">
-                  <label>الاسم الكامل *</label>
+                  <label>${isOwner ? 'اسم صاحب المحل بالكامل *' : 'الاسم الكامل *'}</label>
                   <input type="text" name="name" required minlength="2" placeholder="اكتب اسمك الكامل">
                 </div>
                 <div class="form-grid">
@@ -4683,19 +5052,69 @@
                     <input type="email" name="email" required dir="ltr" placeholder="name@example.com">
                   </div>
                 </div>
+
+                ${isOwner ? `
+                  <div class="auth-section-divider">2. بيانات المحل الأساسية (مطلوبة لإدراج المحل)</div>
+                  <div class="form-grid">
+                    <div class="field">
+                      <label>الدولة والعملة *</label>
+                      <select name="countryPreset" onchange="SiyanatiApp.obSelectCountry(this.value)">
+                        ${Object.values(DB.COUNTRY_PROFILES).map((cp) => `<option value="${cp.code}" ${(ob.countryIso || 'EG') === cp.code ? 'selected' : ''}>${cp.flag} ${cp.name} (${cp.currency})</option>`).join('')}
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label>اسم المحل أو المركز *</label>
+                      <input type="text" name="shopName" required minlength="2" placeholder="مثال: مركز النخبة للصيانة">
+                    </div>
+                  </div>
+                  <div class="form-grid">
+                    <div class="field">
+                      <label>المدينة والمنطقة والعنوان التفصيلي *</label>
+                      <input type="text" name="address" required minlength="3" placeholder="مثال: القاهرة - مدينة نصر - شارع عباس العقاد">
+                    </div>
+                    <div class="field">
+                      <label>مواعيد العمل *</label>
+                      <input type="text" name="workingHours" required placeholder="مثال: يومياً 10 ص - 11 م" value="يومياً 10 ص - 11 م">
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label>الرقم السري لصاحب المحل (PIN لحماية الأرباح عن الفنيين — 4 إلى 8 أرقام) *</label>
+                    <input type="password" name="ownerPin" required dir="ltr" minlength="4" maxlength="8" placeholder="مثال: 1234">
+                  </div>
+
+                  <div class="optional-docs-box" style="margin-bottom:12px">
+                    <div class="optional-docs-head">
+                      <strong>3. بيانات المحل الرسمية (اختيارية)</strong>
+                      <span class="mini-pill">اختياري — يمكنك تركها فارغة الآن</span>
+                    </div>
+                    <div class="form-grid">
+                      <div class="field">
+                        <label>رقم السجل التجاري (اختياري)</label>
+                        <input type="text" name="commercialReg" dir="ltr" placeholder="اختياري">
+                      </div>
+                      <div class="field">
+                        <label>رقم البطاقة الضريبية (اختياري)</label>
+                        <input type="text" name="taxCard" dir="ltr" placeholder="اختياري">
+                      </div>
+                    </div>
+                    <div class="field" style="margin-bottom:0">
+                      <label>رقم الترخيص البلدي / النشاط (اختياري)</label>
+                      <input type="text" name="businessLicense" dir="ltr" placeholder="اختياري">
+                    </div>
+                  </div>
+                ` : ''}
               ` : `
+                ${isTech ? `
+                  <div class="field">
+                    <label>كود المحل المعتمد *</label>
+                    <input type="text" name="shopCode" required dir="ltr" placeholder="SH-1001" value="${esc((state.settings && state.settings.shopCode) || '')}">
+                  </div>
+                ` : ''}
                 <div class="field">
-                  <label>البريد الإلكتروني أو رقم الموبايل *</label>
+                  <label>${isTech ? 'البريد الإلكتروني أو رقم موبايل الفني *' : 'البريد الإلكتروني أو رقم الموبايل *'}</label>
                   <input type="text" name="identifier" required dir="ltr" placeholder="name@example.com / 010xxxxxxxx">
                 </div>
               `}
-
-              ${isTech ? `
-                <div class="field">
-                  <label>كود المحل *</label>
-                  <input type="text" name="shopCode" required dir="ltr" placeholder="SH-1001" value="${esc((state.settings && state.settings.shopCode) || '')}">
-                </div>
-              ` : ''}
 
               <div class="field">
                 <label>${isReg ? 'كلمة المرور (6 أحرف أو أرقام على الأقل) *' : 'كلمة المرور *'}</label>
@@ -4713,15 +5132,17 @@
               ` : ''}
 
               <button type="submit" class="btn btn-primary btn-lg btn-block">
-                ${isReg ? 'إنشاء الحساب والدخول ←' : 'تسجيل الدخول والمتابعة ←'}
+                ${isTech ? 'تسجيل دخول الفني للورشة ←' : (isReg ? (isOwner ? 'إنشاء الحساب وتسجيل المحل ←' : 'إنشاء الحساب والدخول ←') : 'تسجيل الدخول والمتابعة ←')}
               </button>
             </form>
 
-            <div class="auth-switch-row">
-              ${isReg
-                ? `<span>لديك حساب بالفعل؟</span> <button type="button" class="auth-link-btn" onclick="SiyanatiApp.obSetAuthMode('login')">تسجيل الدخول الآن</button>`
-                : `<span>مستخدم جديد؟</span> <button type="button" class="auth-link-btn" onclick="SiyanatiApp.obSetAuthMode('register')">إنشاء حساب جديد مجاناً</button>`}
-            </div>
+            ${!isTech ? `
+              <div class="auth-switch-row">
+                ${isReg
+                  ? `<span>لديك حساب بالفعل؟</span> <button type="button" class="auth-link-btn" onclick="SiyanatiApp.obSetAuthMode('login')">تسجيل الدخول الآن</button>`
+                  : `<span>مستخدم جديد؟</span> <button type="button" class="auth-link-btn" onclick="SiyanatiApp.obSetAuthMode('register')">إنشاء حساب جديد مجاناً</button>`}
+              </div>
+            ` : ''}
           </div>
         </div>
       `;
@@ -5046,11 +5467,14 @@
     addInventoryItem(e) {
       e.preventDefault();
       const effPlan = getEffectivePlan();
-      if (effPlan === 'free') {
-        showToast('المخزن الكامل حصري لباقة PRO و ULTRA', 'warn');
-        setTab('settings');
+      const fd = new FormData(e.target);
+      const requestedForSale = String(fd.get('forSale') || '0') === '1';
+      if (effPlan === 'free' && requestedForSale) {
+        showToast('👑 قائمة البضاعة المعروضة للبيع متاحة في الباقات المدفوعة (PRO / ULTRA) فقط', 'warn');
+        actions.openCheckout('shop');
         return;
       }
+      const forSale = effPlan === 'free' ? false : requestedForSale;
       const isEdit = Boolean(state.invEditingId);
       const existing = isEdit ? DB.getInventory().find((x) => x.id === state.invEditingId) : null;
       if (!isEdit && effPlan === 'shop') {
@@ -5061,8 +5485,6 @@
           return;
         }
       }
-      const fd = new FormData(e.target);
-      const forSale = String(fd.get('forSale') || '0') === '1';
       DB.saveInventoryItem({
         id: existing ? existing.id : undefined,
         name: String(fd.get('name') || '').trim(),
@@ -5084,12 +5506,18 @@
       render();
       showToast(isEdit
         ? 'تم حفظ تعديلات المنتج بنجاح ✅'
-        : (forSale ? 'تم إضافة المنتج لقسم البضاعة المعروضة للبيع 🛍️' : 'تم إضافة الصنف للمخزن الداخلي غير المعروض 🔒'), 'ok');
+        : (forSale ? 'تم إضافة المنتج لقسم البضاعة المعروضة للبيع 🛍️' : 'تم إضافة الصنف للمخزن الداخلي غير المعروض 🔧'), 'ok');
     },
     toggleInventoryForSale(id) {
       const item = DB.getInventory().find((x) => x.id === id);
       if (!item) return;
-      item.forSale = !item.forSale;
+      const nextForSale = !item.forSale;
+      if (nextForSale && getEffectivePlan() === 'free') {
+        showToast('👑 عرض البضاعة للبيع للعملاء متاح في الباقات المدفوعة (PRO / ULTRA) فقط', 'warn');
+        actions.openCheckout('shop');
+        return;
+      }
+      item.forSale = nextForSale;
       DB.saveInventoryItem(item);
       syncCloudStorefrontSafe();
       render();
@@ -6677,6 +7105,9 @@
         ownerPin: String(fd.get('ownerPin') || '1234').trim() || '1234',
         address: String(fd.get('address') || '').trim(),
         workingHours: String(fd.get('workingHours') || '').trim(),
+        commercialReg: String(fd.get('commercialReg') || '').trim(),
+        taxCard: String(fd.get('taxCard') || '').trim(),
+        businessLicense: String(fd.get('businessLicense') || '').trim(),
         terms: String(fd.get('terms') || '').trim(),
         technicians: techs.length ? techs : ['الفني']
       });
@@ -6685,6 +7116,64 @@
       updateHeaderAndNav();
       render();
       showToast('تم حفظ إعدادات المحل بنجاح ✅', 'ok');
+    },
+    async ownerCreateTechAccount(e) {
+      e.preventDefault();
+      if (state.role !== 'owner') {
+        showToast('إنشاء حسابات الفنيين متاح لصاحب المحل فقط', 'warn');
+        return;
+      }
+      const fd = new FormData(e.target);
+      const shopCode = (state.settings && state.settings.shopCode) || 'SH-1001';
+      const name = String(fd.get('techName') || '').trim();
+      const identifier = String(fd.get('techIdentifier') || '').trim();
+      const password = String(fd.get('techPassword') || '');
+      const res = await DB.createShopTechnicianAccount({
+        shopCode,
+        name,
+        identifier,
+        password,
+        createdBy: (state.authUser && state.authUser.name) || (state.settings && state.settings.shopName) || 'صاحب المحل'
+      });
+      if (!res || !res.ok) {
+        showToast((res && res.error) || 'تعذر إنشاء حساب الفني', 'warn');
+        return;
+      }
+      // Also append technician name to shop's technician dropdown list if not present
+      const currentTechs = Array.isArray(state.settings.technicians) ? state.settings.technicians.slice() : [];
+      if (name && !currentTechs.includes(name)) {
+        currentTechs.push(name);
+        await DB.saveSettings(Object.assign({}, state.settings, { technicians: currentTechs }));
+        await refreshData();
+      }
+      e.target.reset();
+      render();
+      showToast(`تم إنشاء حساب الفني "${name}" بنجاح — يمكنه الآن تسجيل الدخول بكود المحل ${shopCode} ✅`, 'ok');
+    },
+    ownerToggleTechAccount(techId) {
+      if (state.role !== 'owner') return;
+      const updated = DB.toggleShopTechnicianStatus(techId);
+      if (!updated) return;
+      render();
+      showToast(updated.status === 'suspended' ? `تم إيقاف حساب الفني ${updated.name}` : `تم تفعيل حساب الفني ${updated.name} ✅`, 'info');
+    },
+    async ownerResetTechPassword(techId) {
+      if (state.role !== 'owner') return;
+      const nextPass = prompt('أدخل كلمة المرور الجديدة للفني (6 أحرف أو أرقام على الأقل):');
+      if (nextPass === null) return;
+      const res = await DB.resetShopTechnicianPassword(techId, nextPass);
+      if (!res || !res.ok) {
+        showToast((res && res.error) || 'تعذر تحديث كلمة المرور', 'warn');
+        return;
+      }
+      showToast(`تم تحديث كلمة مرور الفني ${res.tech.name} بنجاح ✅`, 'ok');
+    },
+    ownerDeleteTechAccount(techId) {
+      if (state.role !== 'owner') return;
+      if (!confirm('حذف حساب هذا الفني نهائياً؟ لن يتمكن من الدخول مجدداً.')) return;
+      DB.deleteShopTechnicianAccount(techId);
+      render();
+      showToast('تم حذف حساب الفني نهائياً', 'info');
     },
     async onLogoUpload(files) {
       if (!files || !files[0]) return;
@@ -7630,6 +8119,12 @@
       window.scrollTo({ top: 0, behavior: 'instant' });
     },
     obSetAuthMode(mode) {
+      if (state.onboarding.authRole === 'tech') {
+        state.onboarding.authMode = 'login';
+        state.onboarding.authError = '';
+        render();
+        return;
+      }
       state.onboarding.authMode = mode === 'register' ? 'register' : 'login';
       state.onboarding.authError = '';
       render();
@@ -7643,17 +8138,52 @@
       const fd = new FormData(e.target);
       const ob = state.onboarding;
       const role = ob.authRole || 'customer';
-      const isReg = ob.authMode === 'register';
+      const isTech = role === 'tech';
+      const isOwner = role === 'owner';
+      const isReg = !isTech && ob.authMode === 'register';
       const password = String(fd.get('password') || '');
       const shopCode = String(fd.get('shopCode') || '').trim().toUpperCase();
       let res = null;
 
-      if (isReg) {
+      if (isTech) {
+        // Technicians CANNOT self-register; must authenticate against an account created by their Shop Owner
+        res = await DB.authenticateShopTechnician({
+          shopCode,
+          identifier: String(fd.get('identifier') || '').trim(),
+          password
+        });
+      } else if (isReg) {
         const confirmPassword = String(fd.get('confirmPassword') || '');
         if (password !== confirmPassword) {
           ob.authError = 'كلمتا المرور غير متطابقتين — يرجى التأكد وإعادة المحاولة';
           render();
           return;
+        }
+        if (isOwner) {
+          const shopName = String(fd.get('shopName') || '').trim();
+          const address = String(fd.get('address') || '').trim();
+          const workingHours = String(fd.get('workingHours') || '').trim();
+          const ownerPin = String(fd.get('ownerPin') || '').trim();
+          if (shopName.length < 2) {
+            ob.authError = 'يرجى إدخال اسم المحل أو المركز بشكل صحيح';
+            render();
+            return;
+          }
+          if (address.length < 3) {
+            ob.authError = 'يرجى إدخال المدينة والعنوان التفصيلي للمحل';
+            render();
+            return;
+          }
+          if (!workingHours) {
+            ob.authError = 'يرجى إدخال مواعيد عمل المحل';
+            render();
+            return;
+          }
+          if (ownerPin.length < 4) {
+            ob.authError = 'الرقم السري لصاحب المحل (PIN) يجب ألا يقل عن 4 أرقام';
+            render();
+            return;
+          }
         }
         res = await DB.registerUserAccount({
           role,
@@ -7683,13 +8213,34 @@
       ob.authError = '';
 
       if (role === 'owner') {
+        if (isReg) {
+          const cIso = String(fd.get('countryPreset') || ob.countryIso || 'EG');
+          const prof = DB.getCountryProfile(cIso);
+          ob.countryIso = prof.code;
+          ob.currency = prof.currency;
+          ob.countryCode = prof.dial;
+          ob.phone = user.phone || '';
+          ob.shopName = String(fd.get('shopName') || '').trim();
+          ob.address = String(fd.get('address') || '').trim();
+          ob.workingHours = String(fd.get('workingHours') || '').trim();
+          ob.ownerPin = String(fd.get('ownerPin') || '').trim();
+          // Optional official shop documents
+          ob.commercialReg = String(fd.get('commercialReg') || '').trim();
+          ob.taxCard = String(fd.get('taxCard') || '').trim();
+          ob.businessLicense = String(fd.get('businessLicense') || '').trim();
+          ob.ownerFullName = user.name || '';
+          ob.ownerEmail = user.email || '';
+          ob.step = 'shop_plan';
+          render();
+          showToast(`تم تسجيل حسابك وبيانات "${ob.shopName}" بنجاح — اختر باقة المحل للبدء ✅`, 'ok');
+          return;
+        }
         if (state.settings && state.settings.shopName) {
           state.role = 'owner';
           state.onboarding.active = false;
           setTab('home');
           showToast(`أهلاً بك يا ${user.name} في ${state.settings.shopName} ✅`, 'ok');
         } else {
-          // Signed up / logged in owner without shop profile yet -> proceed directly to Shop Setup
           const iso = (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
           const prof = DB.getCountryProfile(iso);
           ob.countryIso = prof.code;
@@ -7710,7 +8261,7 @@
         state.role = 'tech';
         state.onboarding.active = false;
         setTab('home');
-        showToast(`أهلاً بك كفني صيانة: ${user.name} (الأرباح مخفية) ✅`, 'ok');
+        showToast(`أهلاً بك كفني معتمد: ${user.name} (الأرباح مخفية) ✅`, 'ok');
         return;
       }
 
@@ -7730,6 +8281,90 @@
       state.portalShopCode = '';
       setTab('portal');
       showToast(`أهلاً بك يا ${user.name}! اختر المحل للشراء أو متابعة جهازك ⏱️`, 'ok');
+    },
+    activateCustomerPlan(planId) {
+      const plan = DB.getCustomerPlan(planId);
+      if (state.authUser && state.authUser.id) {
+        const updated = DB.updateUserCustomerPlan(state.authUser.id, plan.id, 'INSTANT-ACT');
+        if (updated) state.authUser = updated;
+      }
+      try { localStorage.setItem('siyanati_guest_cust_plan', plan.id); } catch (e) {}
+      render();
+      const isEn = Boolean(I18n && I18n.isEn());
+      if (plan.id === 'cust_free') {
+        showToast(isEn ? 'Switched to Customer Free Plan' : 'تم التبديل للباقة المجانية للعميل', 'info');
+      } else {
+        showToast(isEn
+          ? `✨ ${plan.nameEn} activated! Smart suggestions & extra features are now unlocked.`
+          : `✨ تم تفعيل ${plan.name} بنجاح! الاقتراحات والتوصيات الذكية مفتوحة لك الآن.`, 'ok');
+      }
+    },
+
+    // ---------- GEMINI AI ASSISTANT ACTIONS (AVAILABLE TO EVERYONE) ----------
+    openGemini(prefillPrompt) {
+      state.gemini.open = true;
+      state.gemini.showConfig = false;
+      state.gemini.draftInput = typeof prefillPrompt === 'string' ? prefillPrompt : '';
+      renderGeminiModal();
+      const inp = document.getElementById('gemini-prompt-input');
+      if (inp) setTimeout(() => inp.focus(), 60);
+    },
+    closeGemini() {
+      state.gemini.open = false;
+      state.gemini.showConfig = false;
+      renderGeminiModal();
+    },
+    toggleGeminiConfig() {
+      state.gemini.showConfig = !state.gemini.showConfig;
+      renderGeminiModal();
+    },
+    saveGeminiConfigForm(e) {
+      e.preventDefault();
+      if (!Gemini) return;
+      const fd = new FormData(e.target);
+      const apiKey = String(fd.get('apiKey') || '').trim();
+      const model = String(fd.get('model') || 'gemini-helium').trim();
+      Gemini.saveConfig({ apiKey, model });
+      state.gemini.showConfig = false;
+      renderGeminiModal();
+      showToast(apiKey ? `✨ تم حفظ مفتاح Gemini API وتفعيل نموذج ${model}` : 'تم التبديل لوضع جيمناي الذكي المدمج ✨', 'ok');
+    },
+    clearGeminiChat() {
+      state.gemini.messages = [];
+      state.gemini.draftInput = '';
+      if (Gemini) Gemini.resetSession();
+      renderGeminiModal();
+    },
+    async askGeminiQuick(promptText) {
+      const q = String(promptText || '').trim();
+      if (!q || state.gemini.loading || !Gemini) return;
+      state.gemini.draftInput = '';
+      state.gemini.messages.push({ sender: 'user', text: q });
+      state.gemini.loading = true;
+      renderGeminiModal();
+      const isEn = Boolean(I18n && I18n.isEn());
+      const ctx = {
+        lang: isEn ? 'en' : 'ar',
+        role: getActiveRoleForGemini(),
+        shopName: (state.settings && state.settings.shopName) || '',
+        currency: (state.settings && state.settings.currency) || (isEn ? 'EGP' : 'ج.م'),
+        statsSummary: state.tickets.length ? `Tickets count: ${state.tickets.length}.` : ''
+      };
+      try {
+        const res = await Gemini.ask(q, ctx);
+        state.gemini.messages.push({ sender: 'ai', text: (res && res.text) || '...' });
+      } catch (err) {
+        state.gemini.messages.push({ sender: 'ai', text: isEn ? 'Unable to answer right now. Please try again.' : 'تعذر الرد حالياً، يرجى المحاولة مجدداً.' });
+      }
+      state.gemini.loading = false;
+      renderGeminiModal();
+    },
+    async sendGeminiMessage(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const q = String(fd.get('prompt') || '').trim();
+      if (!q) return;
+      await actions.askGeminiQuick(q);
     },
     obBack() {
       const prevMap = {
@@ -7809,6 +8444,12 @@
         phone: ob.phone || state.settings.phone,
         area: ob.address || state.settings.area || '',
         address: ob.address || state.settings.address,
+        workingHours: ob.workingHours || state.settings.workingHours || 'يومياً 10 ص - 11 م',
+        ownerFullName: ob.ownerFullName || state.settings.ownerFullName || '',
+        ownerEmail: ob.ownerEmail || state.settings.ownerEmail || '',
+        commercialReg: ob.commercialReg !== undefined ? ob.commercialReg : (state.settings.commercialReg || ''),
+        taxCard: ob.taxCard !== undefined ? ob.taxCard : (state.settings.taxCard || ''),
+        businessLicense: ob.businessLicense !== undefined ? ob.businessLicense : (state.settings.businessLicense || ''),
         countryIso: ob.countryIso || state.settings.countryIso || 'EG',
         countryLockedByUser: true,
         currency: ob.currency || state.settings.currency,

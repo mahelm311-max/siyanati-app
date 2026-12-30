@@ -3810,6 +3810,237 @@ html[dir="ltr"] .sponsored-ad-slot:not(.has-custom-pos) {
   padding: 0;
 }
 
+/* ==================== V11: GEMINI AI FOR EVERYONE, CUSTOMER PLANS, OWNER FULL REG & INVENTORY GATING ==================== */
+.gemini-pill {
+  padding: 0 11px;
+  font-weight: 800;
+  font-size: 11.5px;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.22), rgba(59, 130, 246, 0.22));
+  border-color: rgba(167, 139, 250, 0.55);
+  color: #DDD6FE;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+[data-theme="light"] .gemini-pill {
+  color: #5B21B6;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.14), rgba(59, 130, 246, 0.14));
+}
+.gemini-pill:hover {
+  border-color: #A78BFA;
+  transform: translateY(-1px);
+}
+
+.gemini-modal-sheet {
+  max-width: 620px;
+  width: 96%;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+.gemini-header {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.16), rgba(59, 130, 246, 0.12));
+  border-bottom: 1px solid rgba(167, 139, 250, 0.35);
+}
+.gemini-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.gemini-title-row h3 { margin: 0; font-size: 15.5px; }
+.gemini-spark { font-size: 18px; }
+.gemini-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  padding: 12px 14px;
+}
+.gemini-config-box {
+  padding: 11px 12px;
+  border-radius: 13px;
+  background: var(--input-bg);
+  border: 1px dashed rgba(167, 139, 250, 0.5);
+}
+.gemini-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gemini-chip {
+  border: 1px solid rgba(167, 139, 250, 0.42);
+  background: rgba(139, 92, 246, 0.10);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-family: var(--font);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.gemini-chip:hover {
+  background: rgba(139, 92, 246, 0.22);
+  border-color: #A78BFA;
+}
+.gemini-chat-log {
+  flex: 1;
+  min-height: 210px;
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+}
+.gemini-welcome-msg {
+  text-align: center;
+  padding: 26px 12px;
+}
+.gemini-msg { display: flex; }
+.gemini-msg.msg-user { justify-content: flex-start; }
+.gemini-msg.msg-ai { justify-content: flex-end; }
+.gemini-msg-bubble {
+  max-width: 90%;
+  padding: 10px 13px;
+  border-radius: 14px;
+  font-size: 12.8px;
+  line-height: 1.65;
+  word-break: break-word;
+}
+.gemini-msg.msg-user .gemini-msg-bubble {
+  background: var(--primary);
+  color: var(--primary-text);
+  font-weight: 600;
+}
+.gemini-msg.msg-ai .gemini-msg-bubble {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid rgba(167, 139, 250, 0.35);
+}
+.gemini-msg-bubble code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--input-bg);
+  font-family: ui-monospace, monospace;
+  font-size: 11.5px;
+  color: var(--gold-light);
+}
+.gemini-input-bar {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.gemini-input-bar input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Owner Full Registration & Optional Legal Docs Box */
+.owner-reg-wide { max-width: 600px; }
+.auth-section-divider {
+  margin: 12px 0 8px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-border);
+  color: var(--gold-light);
+  font-size: 12px;
+  font-weight: 800;
+}
+.optional-docs-box {
+  padding: 11px 12px;
+  border-radius: 13px;
+  background: var(--input-bg);
+  border: 1px dashed var(--border-strong);
+}
+.optional-docs-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+  font-size: 12px;
+}
+
+/* Free/Paid Inventory Inline Upgrade Box */
+.pro-lock-inline {
+  padding: 13px;
+  border-radius: 13px;
+  background: rgba(233, 196, 106, 0.10);
+  border: 1px dashed var(--gold-border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  align-items: flex-start;
+}
+.inv-radio-card.is-locked-plan {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* Customer Triple Tabs & Recommendations Hub */
+.portal-triple-tabs {
+  grid-template-columns: repeat(3, 1fr);
+}
+.cust-recs-hub {
+  border-color: var(--gold-border);
+  background: linear-gradient(155deg, var(--surface) 0%, rgba(233, 196, 106, 0.08) 100%);
+}
+.cust-vip-pass-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: rgba(233, 196, 106, 0.14);
+  border: 1px solid #E9C46A;
+  margin-bottom: 12px;
+}
+.cust-rec-subhead {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--gold-light);
+  margin-bottom: 7px;
+}
+.cust-rec-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.cust-rec-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+}
+.cust-tips-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 7px;
+}
+.cust-tip-pill {
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-soft);
+  line-height: 1.45;
+}
+
 .print-area { display: none; }
 
 @media print {
