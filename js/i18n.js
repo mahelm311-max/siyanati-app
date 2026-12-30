@@ -324,7 +324,32 @@
     '✓ باقات عملاء اقتصادية': '✓ Budget Customer Plans',
     'تسجيل الدخول بحساب معتمد من صاحب المحل وكود المحل لإدارة الورشة': 'Sign in with an owner-created account & shop code to manage workshop repairs',
     'اختيار المحل المناسب للشراء أو المتابعة مع باقات اقتصادية وتوصيات ذكية': 'Pick a shop to buy or track repairs with affordable customer plans & smart tips',
-    'روّج لنشاطك أو منتجاتك بصور أو فيديو بباقات تلقائية واعتماد رسمي خلال ساعة بحد أقصى': 'Promote with image or video ads, automated packages & official approval within 1 hour max'
+    'روّج لنشاطك أو منتجاتك بصور أو فيديو بباقات تلقائية واعتماد رسمي خلال ساعة بحد أقصى': 'Promote with image or video ads, automated packages & official approval within 1 hour max',
+    '🚪 خروج': '🚪 Sign Out',
+    '🚪 تسجيل الخروج': '🚪 Sign Out',
+    '🔑 تغيير كلمة مروري': '🔑 Change My Password',
+    '🔑 تغيير كلمة المرور الخاصة بك': '🔑 Change Your Password',
+    '🔑 نسيت كلمة المرور؟ استعادة الحساب': '🔑 Forgot Password? Recover Account',
+    '🔑 استعادة وتغيير كلمة المرور': '🔑 Password Recovery & Reset',
+    '← العودة لشاشة تسجيل الدخول': '← Back to Sign In',
+    'كلمة المرور الحالية *': 'Current Password *',
+    'كلمة المرور الجديدة (6 أحرف أو أرقام على الأقل) *': 'New Password (min 6 characters) *',
+    'تأكيد كلمة المرور الجديدة *': 'Confirm New Password *',
+    '✅ حفظ كلمة المرور الجديدة': '✅ Save New Password',
+    '✅ تعيين كلمة المرور الجديدة': '✅ Set New Password',
+    'البريد الإلكتروني المسجّل *': 'Registered Email *',
+    'رقم الموبايل المسجّل *': 'Registered Phone *',
+    'البريد الإلكتروني أو رقم موبايل الفني المسجّل *': 'Registered Technician Email or Phone *',
+    'اسم الفني المسجّل *': 'Registered Technician Name *',
+    '🔐 الجلسة الحالية والأمان': '🔐 Current Session & Security',
+    '✓ حساب مسجّل': '✓ Registered',
+    'اشتراك شهري': 'Monthly',
+    'اشتراك سنوي': 'Yearly',
+    'شهري': 'Monthly',
+    'سنوي': 'Yearly',
+    'شهر مجاناً 🎁': '1 Month Free 🎁',
+    '🛍️ متاح في متجر العملاء': '🛍️ Visible in Customer Store',
+    'مجاني • مساعدة نصية فقط': 'Free • Text Help Only'
   };
 
   // Partial pattern replacements for dynamic strings in English mode

@@ -413,14 +413,21 @@
     return AD_PACKAGES.find((p) => p.id === pkgId) || AD_PACKAGES[1];
   }
 
-  function getAdPackagePrice(pkgId, countryCode) {
+  function getAdPackagePrice(pkgId, countryCode, billingCycle) {
     const pkg = getAdPackage(pkgId);
     const prof = getCountryProfile(countryCode);
-    const price = (pkg.prices && pkg.prices[prof.code]) || pkg.prices.EG;
+    const cycle = billingCycle === 'yearly' ? 'yearly' : 'monthly';
+    const monthlyPrice = (pkg.prices && pkg.prices[prof.code]) || pkg.prices.EG;
+    const yearlyPrice = Math.round(monthlyPrice * 12 * 0.8); // 20% savings on yearly plan
+    const price = cycle === 'yearly' ? yearlyPrice : monthlyPrice;
+    const durationDays = cycle === 'yearly' ? 365 : 30;
     return {
       price,
+      monthlyPrice,
+      yearlyPrice,
+      billingCycle: cycle,
       currency: prof.currency,
-      durationDays: pkg.durationDays,
+      durationDays,
       maxDurationSec: pkg.maxDurationSec,
       intervalMinutes: pkg.intervalMinutes,
       pkg
@@ -1751,15 +1758,18 @@
     return list;
   }
 
-  function updateUserCustomerPlan(userId, planId, paymentRef) {
+  function updateUserCustomerPlan(userId, planId, paymentRef, billingCycle) {
     const list = getUserAccounts();
     const idx = list.findIndex((u) => u.id === userId);
     if (idx < 0) return null;
     const plan = getCustomerPlan(planId);
+    const cycle = billingCycle === 'yearly' ? 'yearly' : 'monthly';
     const now = Date.now();
-    const expiresAt = plan.id === 'cust_free' ? null : new Date(now + 30 * 86400000).toISOString();
+    const days = cycle === 'yearly' ? 365 : 30;
+    const expiresAt = plan.id === 'cust_free' ? null : new Date(now + days * 86400000).toISOString();
     const updated = Object.assign({}, list[idx], {
       customerPlan: plan.id,
+      customerBillingCycle: plan.id === 'cust_free' ? 'monthly' : cycle,
       customerPlanActivatedAt: new Date(now).toISOString(),
       customerPlanExpiresAt: expiresAt,
       customerPlanRef: String(paymentRef || '').trim()
@@ -1769,7 +1779,53 @@
     return updated;
   }
 
-  // ==================== ULTRA-AFFORDABLE CUSTOMER PLANS (باقات العملاء العاديين) ====================
+  async function changeUserOwnPassword(userId, currentPassword, newPassword) {
+    const cur = String(currentPassword || '');
+    const next = String(newPassword || '');
+    if (next.length < 6) return { ok: false, error: 'كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف أو أرقام' };
+    const list = getUserAccounts();
+    const idx = list.findIndex((u) => u.id === userId);
+    if (idx < 0) return { ok: false, error: 'لم يتم العثور على الحساب' };
+    const user = list[idx];
+    const hash = await hashUserPassword(cur, user.salt || '');
+    const Sec = global.SiyanatiSecurity;
+    const matched = (Sec && typeof Sec.safeEqual === 'function')
+      ? Sec.safeEqual(hash, user.passwordHash || '')
+      : (hash === user.passwordHash);
+    if (!matched) return { ok: false, error: 'كلمة المرور الحالية غير صحيحة' };
+    const salt = makeUserSalt();
+    list[idx].salt = salt;
+    list[idx].passwordHash = await hashUserPassword(next, salt);
+    saveUserAccounts(list);
+    return { ok: true, user: list[idx] };
+  }
+
+  async function resetUserPasswordByIdentity(payload) {
+    const email = String((payload && payload.email) || '').trim().toLowerCase();
+    const phone = String((payload && payload.phone) || '').trim();
+    const next = String((payload && payload.newPassword) || '');
+    if (!email || !phone) return { ok: false, error: 'يرجى إدخال البريد الإلكتروني ورقم الموبايل المسجّلين للتحقق من هويتك' };
+    if (next.length < 6) return { ok: false, error: 'كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف أو أرقام' };
+
+    const normEmail = normalizeUserIdentifier(email);
+    const normPhone = normalizeUserIdentifier(phone);
+    const list = getUserAccounts();
+    const idx = list.findIndex((u) => {
+      const uEmail = normalizeUserIdentifier(u.email);
+      const uPhone = normalizeUserIdentifier(u.phone);
+      return uEmail && uPhone && uEmail === normEmail && uPhone === normPhone;
+    });
+    if (idx < 0) {
+      return { ok: false, error: 'البيانات غير مطابقة لأي حساب مسجّل — تأكد من البريد الإلكتروني ورقم الموبايل' };
+    }
+    const salt = makeUserSalt();
+    list[idx].salt = salt;
+    list[idx].passwordHash = await hashUserPassword(next, salt);
+    saveUserAccounts(list);
+    return { ok: true, user: list[idx] };
+  }
+
+  // ==================== ULTRA-AFFORDABLE CUSTOMER PLANS (باقات العملاء العاديين — شهري وسنوي) ====================
   const CUSTOMER_PLANS_CATALOG = [
     {
       id: 'cust_free',
@@ -1781,12 +1837,12 @@
       features: [
         'متابعة حالة جهازك بالعدّاد المباشر وكود الاستلام الآمن',
         'تصفح دليل المحلات ومتاجر البضاعة المعروضة للبيع',
-        'استخدام مساعد جيمناي الذكي (Gemini AI) مجاناً'
+        'استخدام مساعد جيمناي المجاني (مساعدة نصية فقط)'
       ],
       featuresEn: [
         'Track your device with live countdown & secure Pickup PIN',
         'Browse repair shops directory & public storefronts',
-        'Access Gemini AI Assistant for free'
+        'Access Free Gemini Text Assistant'
       ]
     },
     {
@@ -1821,14 +1877,14 @@
       features: [
         '✨ كل ميزات باقة العميل بلس + مزايا حصرية فائقة:',
         '⚡ بطاقة أولوية الاستلام والفحص السريع في مراكز الصيانة (VIP Pass)',
-        '🤖 توصيات صيانة متقدمة بـ Gemini AI وتقدير ذكي لتكلفة الأعطال قبل الذهاب للمحل',
+        '🤖 توصيات صيانة متقدمة وتقدير ذكي لتكلفة الأعطال قبل الذهاب للمحل',
         '🛡️ خزنة ضمانات وفواتير شاملة لكل أجهزتك ومشترياتك',
         '🎟️ أولوية التنبيه بأكواد خصم VIP الحصرية والعروض الممولة'
       ],
       featuresEn: [
         '✨ Everything in Customer Plus + exclusive VIP perks:',
         '⚡ Fast-track VIP Check-in Pass at partner repair centers',
-        '🤖 Advanced Gemini AI repair cost estimation & smart diagnostics',
+        '🤖 Smart repair cost guidance & priority maintenance tips',
         '🛡️ Complete Warranty & Receipts Vault for all your devices',
         '🎟️ Early access to exclusive VIP promo codes & offers'
       ]
@@ -1839,11 +1895,23 @@
     return CUSTOMER_PLANS_CATALOG.find((p) => p.id === planId) || CUSTOMER_PLANS_CATALOG[0];
   }
 
-  function getCustomerPlanPricing(planId, countryCode) {
+  function getCustomerPlanPricing(planId, countryCode, billingCycle) {
     const plan = getCustomerPlan(planId);
     const prof = getCountryProfile(countryCode);
-    const price = (plan.prices && plan.prices[prof.code] !== undefined) ? plan.prices[prof.code] : plan.prices.EG;
-    return { plan, price, currency: prof.currency, country: prof };
+    const cycle = billingCycle === 'yearly' ? 'yearly' : 'monthly';
+    const monthlyPrice = (plan.prices && plan.prices[prof.code] !== undefined) ? plan.prices[prof.code] : plan.prices.EG;
+    const yearlyPrice = Math.round(monthlyPrice * 10 * 10) / 10; // 10 months price = 2 months FREE!
+    const price = cycle === 'yearly' ? yearlyPrice : monthlyPrice;
+    return {
+      plan,
+      price,
+      monthlyPrice,
+      yearlyPrice,
+      billingCycle: cycle,
+      durationDays: cycle === 'yearly' ? 365 : 30,
+      currency: prof.currency,
+      country: prof
+    };
   }
 
   // ==================== SHOP-OWNER-MANAGED TECHNICIAN ACCOUNTS (NO SELF-SIGNUP) ====================
@@ -1936,6 +2004,56 @@
     return { ok: true, tech: list[idx] };
   }
 
+  async function changeTechOwnPassword(techId, currentPassword, newPassword) {
+    const cur = String(currentPassword || '');
+    const next = String(newPassword || '');
+    if (next.length < 6) return { ok: false, error: 'كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف أو أرقام' };
+    const list = getAllShopTechnicians();
+    const idx = list.findIndex((t) => t.id === techId);
+    if (idx < 0) return { ok: false, error: 'لم يتم العثور على حساب الفني' };
+    const tech = list[idx];
+    const hash = await hashUserPassword(cur, tech.salt || '');
+    const Sec = global.SiyanatiSecurity;
+    const matched = (Sec && typeof Sec.safeEqual === 'function')
+      ? Sec.safeEqual(hash, tech.passwordHash || '')
+      : (hash === tech.passwordHash);
+    if (!matched) return { ok: false, error: 'كلمة المرور الحالية غير صحيحة' };
+    const salt = makeUserSalt();
+    list[idx].salt = salt;
+    list[idx].passwordHash = await hashUserPassword(next, salt);
+    saveAllShopTechnicians(list);
+    return { ok: true, tech: list[idx] };
+  }
+
+  async function resetTechOwnPasswordByIdentity(payload) {
+    const shopCode = String((payload && payload.shopCode) || '').trim().toUpperCase();
+    const identifier = String((payload && payload.identifier) || '').trim();
+    const name = String((payload && payload.name) || '').trim().toLowerCase();
+    const next = String((payload && payload.newPassword) || '');
+    if (!shopCode || !identifier || !name) {
+      return { ok: false, error: 'يرجى إدخال كود المحل وبريد/موبايل الفني واسم الفني المسجّل للتحقق من هويتك' };
+    }
+    if (next.length < 6) return { ok: false, error: 'كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف أو أرقام' };
+    const norm = normalizeUserIdentifier(identifier);
+    const list = getAllShopTechnicians();
+    const idx = list.findIndex((t) =>
+      String(t.shopCode || '').toUpperCase() === shopCode &&
+      (normalizeUserIdentifier(t.identifier) === norm || t.normIdentifier === norm) &&
+      String(t.name || '').trim().toLowerCase() === name
+    );
+    if (idx < 0) {
+      return { ok: false, error: 'البيانات غير مطابقة لحساب فني مسجّل — يمكنك أيضاً طلب تغيير كلمة المرور من صاحب المحل' };
+    }
+    if (list[idx].status === 'suspended') {
+      return { ok: false, error: 'هذا الحساب موقوف حالياً من قِبل صاحب المحل' };
+    }
+    const salt = makeUserSalt();
+    list[idx].salt = salt;
+    list[idx].passwordHash = await hashUserPassword(next, salt);
+    saveAllShopTechnicians(list);
+    return { ok: true, tech: list[idx] };
+  }
+
   function deleteShopTechnicianAccount(techId) {
     const list = getAllShopTechnicians().filter((t) => t.id !== techId);
     saveAllShopTechnicians(list);
@@ -1970,7 +2088,7 @@
       ? Sec.safeEqual(hash, tech.passwordHash || '')
       : (hash === tech.passwordHash);
     if (!matched) {
-      return { ok: false, error: 'كلمة المرور غير صحيحة — يرجى مراجعة صاحب المحل' };
+      return { ok: false, error: 'كلمة المرور غير صحيحة — يرجى المحاولة مجدداً أو استعادتها' };
     }
     list[idx].lastLoginAt = new Date().toISOString();
     saveAllShopTechnicians(list);
@@ -1987,36 +2105,6 @@
         shopCode: tech.shopCode
       }
     };
-  }
-
-  // ==================== GEMINI AI CONFIGURATION ====================
-  const LS_GEMINI_CFG_KEY = 'siyanati_gemini_cfg_v1';
-
-  function getGeminiConfig() {
-    try {
-      const raw = localStorage.getItem(LS_GEMINI_CFG_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          return {
-            apiKey: String(parsed.apiKey || '').trim(),
-            model: String(parsed.model || 'gemini-helium').trim() || 'gemini-helium'
-          };
-        }
-      }
-    } catch (e) {}
-    return { apiKey: '', model: 'gemini-helium' };
-  }
-
-  function saveGeminiConfig(cfg) {
-    const clean = {
-      apiKey: String((cfg && cfg.apiKey) || '').trim(),
-      model: String((cfg && cfg.model) || 'gemini-helium').trim() || 'gemini-helium'
-    };
-    try {
-      localStorage.setItem(LS_GEMINI_CFG_KEY, JSON.stringify(clean));
-    } catch (e) {}
-    return clean;
   }
 
   global.SiyanatiDB = {
@@ -2067,14 +2155,16 @@
     authenticateUserAccount,
     deleteUserAccount,
     updateUserCustomerPlan,
+    changeUserOwnPassword,
+    resetUserPasswordByIdentity,
     getShopTechnicians,
     createShopTechnicianAccount,
     toggleShopTechnicianStatus,
     resetShopTechnicianPassword,
+    changeTechOwnPassword,
+    resetTechOwnPasswordByIdentity,
     deleteShopTechnicianAccount,
     authenticateShopTechnician,
-    getGeminiConfig,
-    saveGeminiConfig,
     getInventory,
     saveInventoryItem,
     deleteInventoryItem,

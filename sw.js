@@ -1,20 +1,20 @@
-const CACHE_NAME = 'siyanati-pro-v11';
+const CACHE_NAME = 'siyanati-pro-v12';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/styles.css?v=11',
-  './js/i18n.js?v=11',
-  './js/security.js?v=11',
-  './js/db.js?v=11',
-  './js/gemini.js?v=11',
-  './js/firebase-config.js?v=11',
-  './js/firebase-sync.js?v=11',
-  './js/qr.js?v=11',
-  './js/pattern.js?v=11',
-  './js/signature.js?v=11',
-  './js/receipt.js?v=11',
-  './js/app.js?v=11',
+  './css/styles.css?v=12',
+  './js/i18n.js?v=12',
+  './js/security.js?v=12',
+  './js/db.js?v=12',
+  './js/gemini.js?v=12',
+  './js/firebase-config.js?v=12',
+  './js/firebase-sync.js?v=12',
+  './js/qr.js?v=12',
+  './js/pattern.js?v=12',
+  './js/signature.js?v=12',
+  './js/receipt.js?v=12',
+  './js/app.js?v=12',
   './assets/icon.svg',
   './assets/icon-192.png',
   './assets/icon-512.png'
@@ -36,8 +36,6 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network-First for same-origin app files so latest v11 updates always load immediately online,
-// with seamless automatic cache fallback when offline.
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const reqUrl = new URL(event.request.url);

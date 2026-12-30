@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./css/styles.css?v=11">
+  <link rel="stylesheet" href="./css/styles.css?v=12">
   <script>
     (function () {
       try {
@@ -41,16 +41,17 @@
         </div>
       </div>
       <div class="header-actions">
-        <button id="btn-gemini-open" class="icon-pill gemini-pill" onclick="SiyanatiApp.openGemini()" title="مساعد جيمناي الذكي / Gemini AI" aria-label="Gemini AI">✨ Gemini</button>
+        <button id="btn-gemini-open" class="icon-pill gemini-pill" onclick="SiyanatiApp.openGemini()" title="مساعد جيمناي المجاني / Free Gemini Helper" aria-label="Gemini Helper">✨ Gemini</button>
         <button id="btn-lang-toggle" class="icon-pill lang-pill" onclick="SiyanatiApp.toggleLanguage()" title="تغيير اللغة / Switch Language" aria-label="Switch Language">EN</button>
         <button id="btn-theme-toggle" class="icon-pill" onclick="SiyanatiApp.toggleTheme()" title="تبديل المظهر الفاتح / الداكن" aria-label="تبديل المظهر">
           <svg class="theme-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         </button>
-        <button id="btn-portal-toggle" class="portal-pill" onclick="SiyanatiApp.openCustomerPortal()" title="شاشة العميل لمتابعة الوقت المتبقي على جهازه">
-          شاشة العميل
-        </button>
-        <button id="btn-role-toggle" class="role-pill owner" onclick="SiyanatiApp.toggleRoleQuick()" title="التبديل بين وضع المدير ووضع الفني">
+        <span id="header-role-badge" class="role-pill owner" aria-label="الحساب النشط">
           <span class="dot owner"></span> المدير
+        </span>
+        <button id="btn-change-pass" class="icon-pill pass-pill" onclick="SiyanatiApp.openChangePasswordModal()" title="تغيير كلمة مروري / Change My Password" aria-label="تغيير كلمة المرور">🔑</button>
+        <button id="btn-logout-user" class="portal-pill logout-pill" onclick="SiyanatiApp.logoutUser()" title="تسجيل الخروج للانتقال لواجهة أخرى / Sign Out">
+          🚪 خروج
         </button>
       </div>
     </header>
@@ -89,7 +90,7 @@
   <!-- Receipt Preview Modal -->
   <div id="receipt-modal" class="modal-backdrop" onclick="if(event.target===this) SiyanatiApp.closeReceiptModal()"></div>
 
-  <!-- Gemini AI Assistant Modal (Available for Everyone) -->
+  <!-- Gemini Free Text Helper Modal (Read-Only Text Assistance) -->
   <div id="gemini-modal" class="modal-backdrop" onclick="if(event.target===this) SiyanatiApp.closeGemini()"></div>
 
   <!-- Permanent Floating Sponsored Ads Widget (Draggable) -->
@@ -101,16 +102,16 @@
   <!-- Dedicated Print Container (Visible only during print) -->
   <div id="print-area" class="print-area"></div>
 
-  <script src="./js/i18n.js?v=11"></script>
-  <script src="./js/security.js?v=11"></script>
-  <script src="./js/db.js?v=11"></script>
-  <script src="./js/gemini.js?v=11"></script>
-  <script src="./js/firebase-config.js?v=11"></script>
-  <script src="./js/firebase-sync.js?v=11"></script>
-  <script src="./js/qr.js?v=11"></script>
-  <script src="./js/pattern.js?v=11"></script>
-  <script src="./js/signature.js?v=11"></script>
-  <script src="./js/receipt.js?v=11"></script>
-  <script src="./js/app.js?v=11"></script>
+  <script src="./js/i18n.js?v=12"></script>
+  <script src="./js/security.js?v=12"></script>
+  <script src="./js/db.js?v=12"></script>
+  <script src="./js/gemini.js?v=12"></script>
+  <script src="./js/firebase-config.js?v=12"></script>
+  <script src="./js/firebase-sync.js?v=12"></script>
+  <script src="./js/qr.js?v=12"></script>
+  <script src="./js/pattern.js?v=12"></script>
+  <script src="./js/signature.js?v=12"></script>
+  <script src="./js/receipt.js?v=12"></script>
+  <script src="./js/app.js?v=12"></script>
 </body>
 </html>
