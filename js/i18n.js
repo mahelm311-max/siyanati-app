@@ -321,7 +321,10 @@
     '💎 باقاتي والتوصيات': '💎 Plans & Tips',
     '💎 باقاتي والتوصيات ✨': '💎 Plans & Tips ✨',
     '✓ مساعد Gemini AI للجميع': '✓ Gemini AI for Everyone',
-    '✓ باقات عملاء اقتصادية': '✓ Budget Customer Plans'
+    '✓ باقات عملاء اقتصادية': '✓ Budget Customer Plans',
+    'تسجيل الدخول بحساب معتمد من صاحب المحل وكود المحل لإدارة الورشة': 'Sign in with an owner-created account & shop code to manage workshop repairs',
+    'اختيار المحل المناسب للشراء أو المتابعة مع باقات اقتصادية وتوصيات ذكية': 'Pick a shop to buy or track repairs with affordable customer plans & smart tips',
+    'روّج لنشاطك أو منتجاتك بصور أو فيديو بباقات تلقائية واعتماد رسمي خلال ساعة بحد أقصى': 'Promote with image or video ads, automated packages & official approval within 1 hour max'
   };
 
   // Partial pattern replacements for dynamic strings in English mode

@@ -3811,6 +3811,11 @@ html[dir="ltr"] .sponsored-ad-slot:not(.has-custom-pos) {
 }
 
 /* ==================== V11: GEMINI AI FOR EVERYONE, CUSTOMER PLANS, OWNER FULL REG & INVENTORY GATING ==================== */
+.lang-pill,
+.gemini-pill {
+  width: auto !important;
+  flex-shrink: 0;
+}
 .gemini-pill {
   padding: 0 11px;
   font-weight: 800;
