@@ -111,6 +111,18 @@
     return getLocalShopId();
   }
 
+  function isValidEmailStr(val) {
+    return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(String(val || '').trim());
+  }
+
+  function maskCustomerName(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return '';
+    const first = clean.split(/\s+/)[0] || '';
+    if (first.length <= 2) return first + '***';
+    return first.slice(0, 2) + '***';
+  }
+
   // ==================== OFFLINE OUTBOX QUEUE (AUTO-FLUSH WHEN ONLINE) ====================
   function readOutbox() {
     try {
@@ -223,7 +235,7 @@
     }
   }
 
-  // Silently attempt Firebase Email/Password auth when Developer logs in (if enabled in Firebase project)
+  // Silently attempt Firebase Email/Password auth when Primary Developer logs in
   async function tryDeveloperFirebaseAuth(email, password) {
     if (!connected || !fbAuth || !email || !password) return false;
     try {
@@ -323,7 +335,11 @@
     try {
       const u3 = fbDb.collection('ad_requests').orderBy('createdAt', 'desc').limit(150).onSnapshot(
         (snap) => {
-          const list = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+          const list = snap.docs.map((d) => {
+            const row = Object.assign({ id: d.id }, d.data());
+            if (row.status === 'pending_review') row.status = 'pending';
+            return row;
+          });
           emitRealtime('ad_requests', list, 'cloud');
         },
         () => {}
@@ -356,22 +372,32 @@
     try {
       const uid = getCurrentUid();
       const now = new Date().toISOString();
-      await fbDb.collection('registered_customers').doc(String(user.id)).set({
+      const docRef = fbDb.collection('registered_customers').doc(String(user.id));
+      const existing = await docRef.get().catch(() => null);
+      const emailClean = isValidEmailStr(user.email) ? String(user.email).trim().slice(0, 120) : '';
+      const requestedPlan = ['cust_free', 'cust_plus', 'cust_vip'].includes(user.customerPlan) ? user.customerPlan : 'cust_free';
+      const baseFields = {
         id: String(user.id),
         ownerUid: uid,
         name: String(user.name || 'عميل').slice(0, 100),
         phone: String(user.phone || '').slice(0, 32),
-        email: String(user.email || '').slice(0, 120),
+        email: emailClean,
         role: 'customer',
-        customerPlan: ['cust_free', 'cust_plus', 'cust_vip'].includes(user.customerPlan) ? user.customerPlan : 'cust_free',
+        requestedPlan,
         customerBillingCycle: user.customerBillingCycle === 'yearly' ? 'yearly' : 'monthly',
         planPaymentRef: String(user.planPaymentRef || '').slice(0, 80),
-        planExpiresAt: user.planExpiresAt || null,
         countryIso: String(user.countryIso || 'EG').slice(0, 10),
-        createdAt: user.createdAt || now,
         lastLoginAt: user.lastLoginAt || now,
         updatedAt: now
-      }, { merge: true });
+      };
+      if (!existing || !existing.exists) {
+        baseFields.customerPlan = 'cust_free';
+        baseFields.planExpiresAt = null;
+        baseFields.createdAt = user.createdAt || now;
+        await docRef.set(baseFields);
+      } else {
+        await docRef.update(baseFields);
+      }
       lastSyncAt = now;
       return true;
     } catch (e) {
@@ -390,11 +416,11 @@
     try {
       const uid = getCurrentUid();
       const shopCode = String(shop.shopCode).trim().toUpperCase().slice(0, 40);
+      const shopId = String(shop.id && String(shop.id).startsWith('shop_') ? shop.id : getShopDocId()).slice(0, 128);
       const now = new Date().toISOString();
-      await fbDb.collection('public_shops').doc(shopCode).set({
-        shopCode,
-        shopId: String(shop.id || getShopDocId()).slice(0, 128),
-        ownerUid: uid,
+      const docRef = fbDb.collection('public_shops').doc(shopCode);
+      const existing = await docRef.get().catch(() => null);
+      const mutableFields = {
         shopName: String(shop.shopName || '').slice(0, 120),
         ownerName: String(shop.ownerName || '').slice(0, 100),
         phone: String(shop.phone || '').slice(0, 32),
@@ -402,18 +428,27 @@
         specialty: String(shop.specialty || 'صيانة موبايلات ولابتوب وإلكترونيات').slice(0, 160),
         currency: String(shop.currency || 'ج.م').slice(0, 16),
         countryIso: String(shop.countryIso || 'EG').slice(0, 10),
-        plan: ['free', 'shop', 'center'].includes(shop.plan) ? shop.plan : 'free',
         billingCycle: shop.billingCycle === 'yearly' ? 'yearly' : 'monthly',
-        status: ['free', 'trial', 'active', 'expired', 'suspended'].includes(shop.status) ? shop.status : 'free',
         ticketsCount: Math.max(0, Number(shop.ticketsCount) || 0),
         forSaleCount: Math.max(0, Number(shop.forSaleCount) || 0),
-        ratingAvg: Math.max(0, Math.min(5, Number(shop.ratingAvg) || 0)),
-        ratingCount: Math.max(0, Number(shop.ratingCount) || 0),
-        verifiedDocs: Boolean(shop.verifiedDocs),
         workingHours: String(shop.workingHours || '').slice(0, 150),
-        createdAt: shop.joinedAt || shop.createdAt || now,
         updatedAt: now
-      }, { merge: true });
+      };
+      if (!existing || !existing.exists) {
+        await docRef.set(Object.assign(mutableFields, {
+          shopCode,
+          shopId,
+          ownerUid: uid,
+          plan: 'free',
+          status: 'free',
+          ratingAvg: 0,
+          ratingCount: 0,
+          verifiedDocs: false,
+          createdAt: shop.joinedAt || shop.createdAt || now
+        }));
+      } else {
+        await docRef.update(mutableFields);
+      }
       lastSyncAt = now;
       return true;
     } catch (e) {
@@ -432,25 +467,37 @@
     try {
       const uid = getCurrentUid();
       const now = new Date().toISOString();
-      await fbDb.collection('support_requests').doc(String(req.id)).set({
-        id: String(req.id),
-        reqCode: String(req.reqCode || 'REQ-1001').slice(0, 24),
-        ownerUid: req.ownerUid || uid,
-        type: ['request', 'complaint', 'suggestion'].includes(req.type) ? req.type : 'request',
-        senderRole: ['owner', 'tech', 'customer', 'advertiser', 'guest'].includes(req.senderRole) ? req.senderRole : 'guest',
-        senderName: String(req.senderName || 'مستخدم').slice(0, 100),
-        senderPhone: String(req.senderPhone || '').slice(0, 32),
-        senderEmail: String(req.senderEmail || '').slice(0, 120),
-        shopOrTicketRef: String(req.shopOrTicketRef || '').slice(0, 60),
-        subject: String(req.subject || '').slice(0, 140),
-        message: String(req.message || '').slice(0, 2000),
-        status: ['open', 'in_progress', 'resolved', 'closed'].includes(req.status) ? req.status : 'open',
-        adminReply: String(req.adminReply || '').slice(0, 2000),
-        repliedBy: String(req.repliedBy || '').slice(0, 100),
-        repliedAt: req.repliedAt || null,
-        createdAt: req.createdAt || now,
-        updatedAt: now
-      }, { merge: true });
+      const docRef = fbDb.collection('support_requests').doc(String(req.id));
+      const existing = await docRef.get().catch(() => null);
+      if (existing && existing.exists) {
+        await docRef.update({
+          status: ['open', 'in_progress', 'resolved', 'closed'].includes(req.status) ? req.status : 'open',
+          adminReply: String(req.adminReply || '').slice(0, 2000),
+          repliedBy: String(req.repliedBy || '').slice(0, 100),
+          repliedAt: req.repliedAt || now,
+          updatedAt: now
+        });
+      } else {
+        await docRef.set({
+          id: String(req.id),
+          reqCode: String(req.reqCode || 'REQ-1001').slice(0, 24),
+          ownerUid: uid,
+          type: ['request', 'complaint', 'suggestion'].includes(req.type) ? req.type : 'request',
+          senderRole: ['owner', 'tech', 'customer', 'advertiser', 'guest'].includes(req.senderRole) ? req.senderRole : 'guest',
+          senderName: String(req.senderName || 'مستخدم').slice(0, 100),
+          senderPhone: String(req.senderPhone || '').slice(0, 32),
+          senderEmail: isValidEmailStr(req.senderEmail) ? String(req.senderEmail).trim().slice(0, 120) : '',
+          shopOrTicketRef: String(req.shopOrTicketRef || '').slice(0, 60),
+          subject: String(req.subject || '').slice(0, 140),
+          message: String(req.message || '').slice(0, 2000),
+          status: 'open',
+          adminReply: '',
+          repliedBy: '',
+          repliedAt: null,
+          createdAt: req.createdAt || now,
+          updatedAt: now
+        });
+      }
       lastSyncAt = now;
       return true;
     } catch (e) {
@@ -485,9 +532,7 @@
         payerName: String(receipt.payerName || '').slice(0, 100),
         payerPhone: String(receipt.payerPhone || '').slice(0, 32),
         shopCode: String(receipt.shopCode || '').slice(0, 40),
-        status: 'verified_paid',
-        activatedAt: receipt.activatedAt || now,
-        expiresAt: receipt.expiresAt || now,
+        status: 'pending_verification',
         createdAt: receipt.createdAt || now
       });
       lastSyncAt = now;
@@ -503,52 +548,62 @@
     const forSaleCount = (global.SiyanatiDB && typeof global.SiyanatiDB.getInventory === 'function')
       ? global.SiyanatiDB.getInventory().filter((it) => it.forSale).length
       : 0;
-    syncPublicShop({
-      id: getShopDocId(),
-      shopCode: settings.shopCode || 'SH-1001',
-      shopName: settings.shopName,
-      ownerName: settings.ownerFullName || settings.ownerName || 'صاحب المحل',
-      phone: settings.phone || '',
-      city: settings.area || settings.address || '',
-      specialty: settings.specialty || 'صيانة موبايلات ولابتوب وإلكترونيات',
-      currency: settings.currency || 'ج.م',
-      countryIso: settings.countryIso || 'EG',
-      plan: settings.plan || 'free',
-      billingCycle: settings.billingCycle || 'monthly',
-      status: settings.subscriptionStatus || (settings.plan === 'free' ? 'free' : 'active'),
-      ticketsCount: Number(ticketsCount) || 0,
-      forSaleCount,
-      verifiedDocs: Boolean(settings.commercialReg || settings.taxCard || settings.businessLicense),
-      workingHours: settings.workingHours || '',
-      createdAt: settings.createdAt || new Date().toISOString()
-    }).catch(() => {});
+    const shopCode = String(settings.shopCode || 'SH-1001').trim().toUpperCase().slice(0, 40);
+    const now = new Date().toISOString();
 
     if (!connected || !fbDb) return false;
     try {
       const uid = getCurrentUid();
       const shopId = getShopDocId();
-      const payload = {
-        ownerUid: uid,
-        shopName: settings.shopName || '',
+      const docRef = fbDb.collection('shops').doc(shopId);
+      const existing = await docRef.get().catch(() => null);
+      const mutableShop = {
+        shopName: String(settings.shopName || '').slice(0, 120),
+        phone: String(settings.phone || '').slice(0, 32),
+        address: String(settings.address || '').slice(0, 250),
+        workingHours: String(settings.workingHours || '').slice(0, 150),
+        currency: String(settings.currency || 'ج.م').slice(0, 16),
+        countryIso: String(settings.countryIso || 'EG').slice(0, 8),
+        billingCycle: settings.billingCycle === 'yearly' ? 'yearly' : 'monthly',
+        requestedPlan: ['free', 'shop', 'center'].includes(settings.plan) ? settings.plan : 'free',
+        lastPaymentReceiptId: String(settings.lastPaymentReceiptId || '').slice(0, 128),
+        ticketsCount: Math.max(0, Number(ticketsCount) || 0),
+        updatedAt: now
+      };
+      if (!existing || !existing.exists) {
+        await docRef.set(Object.assign({}, mutableShop, {
+          shopCode,
+          ownerUid: uid,
+          plan: 'free',
+          subscriptionStatus: 'free',
+          trialUsed: false,
+          trialEndsAt: null,
+          paidEndsAt: null,
+          createdAt: settings.createdAt || now
+        }));
+      } else {
+        await docRef.update(mutableShop);
+      }
+
+      // Sync public directory entry AFTER parent shop exists (so rules verify isShopOwner(shopId)!)
+      await syncPublicShop({
+        id: shopId,
+        shopCode,
+        shopName: settings.shopName,
+        ownerName: settings.ownerFullName || settings.ownerName || 'صاحب المحل',
         phone: settings.phone || '',
-        address: settings.address || '',
-        workingHours: settings.workingHours || '',
+        city: settings.area || settings.address || '',
+        specialty: settings.specialty || 'صيانة موبايلات ولابتوب وإلكترونيات',
         currency: settings.currency || 'ج.م',
         countryIso: settings.countryIso || 'EG',
-        plan: settings.plan || 'free',
         billingCycle: settings.billingCycle || 'monthly',
-        subscriptionStatus: settings.subscriptionStatus || 'free',
-        trialUsed: Boolean(settings.trialUsed),
-        trialEndsAt: settings.trialEndsAt || null,
-        paidEndsAt: settings.paidEndsAt || null,
         ticketsCount: Number(ticketsCount) || 0,
-        updatedAt: new Date().toISOString()
-      };
-      if (settings.lastPaymentReceiptId) {
-        payload.lastPaymentReceiptId = String(settings.lastPaymentReceiptId);
-      }
-      await fbDb.collection('shops').doc(shopId).set(payload, { merge: true });
-      lastSyncAt = payload.updatedAt;
+        forSaleCount,
+        workingHours: settings.workingHours || '',
+        createdAt: settings.createdAt || now
+      });
+
+      lastSyncAt = now;
       return true;
     } catch (e) {
       console.warn('syncShop failed:', e.message);
@@ -560,10 +615,19 @@
     if (!connected || !fbDb || !ticket) return false;
     try {
       const shopId = getShopDocId();
+      const now = new Date().toISOString();
       const privateCopy = Object.assign({}, ticket, {
         photos: [],
         photosCount: (ticket.photos || []).length,
-        updatedAt: new Date().toISOString()
+        checklist: Array.isArray(ticket.checklist) ? ticket.checklist.slice(0, 20).map((x) => String(x || '').slice(0, 80)) : [],
+        lockPattern: Array.isArray(ticket.lockPattern) ? ticket.lockPattern.slice(0, 9).map((n) => Number(n) || 0) : [],
+        history: Array.isArray(ticket.history) ? ticket.history.slice(-15).map((h) => ({
+          status: String((h && h.status) || 'received').slice(0, 40),
+          at: String((h && h.at) || now).slice(0, 40),
+          note: String((h && h.note) || '').slice(0, 200)
+        })) : [],
+        createdAt: ticket.createdAt || now,
+        updatedAt: now
       });
       await fbDb.collection('shops').doc(shopId).collection('tickets').doc(ticket.id).set(privateCopy, { merge: true });
 
@@ -571,7 +635,7 @@
       const handoverSummary = ticket.handover ? {
         pinVerified: Boolean(ticket.handover.pinVerified),
         delegated: Boolean(ticket.handover.delegated),
-        postChecks: Array.isArray(ticket.handover.postChecks) ? ticket.handover.postChecks : [],
+        postChecks: Array.isArray(ticket.handover.postChecks) ? ticket.handover.postChecks.slice(0, 15).map((x) => String(x || '').slice(0, 60)) : [],
         hasSignature: Boolean(ticket.handover.signature),
         at: ticket.handover.at || null
       } : null;
@@ -579,7 +643,7 @@
         shopId,
         ticketId: ticket.id,
         ticketNo: publicCode,
-        customerName: ticket.customerName || '',
+        customerName: maskCustomerName(ticket.customerName),
         shopName: (settings && settings.shopName) || '',
         shopPhone: (settings && settings.phone) || '',
         shopAddress: (settings && settings.address) || '',
@@ -603,10 +667,10 @@
         deliveryAutoConfirmAt: ticket.deliveryAutoConfirmAt || null,
         deliveryConfirmation: ticket.deliveryConfirmation || null,
         customerApproval: ticket.customerApproval || null,
-        createdAt: ticket.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        createdAt: ticket.createdAt || now,
+        updatedAt: now
       }, { merge: true });
-      lastSyncAt = new Date().toISOString();
+      lastSyncAt = now;
       return true;
     } catch (e) {
       console.warn('syncTicket failed:', e.message);
@@ -620,30 +684,59 @@
       const uid = getCurrentUid();
       const shopId = getShopDocId();
       const shopCode = String(settings.shopCode || 'SH-1001').trim().toUpperCase();
+      const now = new Date().toISOString();
+      const sfRef = fbDb.collection('public_storefronts').doc(shopCode);
+      let sfExists = false;
+      try {
+        const snap = await sfRef.get();
+        sfExists = snap.exists;
+      } catch (e) {}
+      if (sfExists) {
+        await sfRef.update({
+          shopName: String(settings.shopName || '').slice(0, 120),
+          currency: String(settings.currency || 'ج.م').slice(0, 10),
+          updatedAt: now
+        });
+      } else {
+        await sfRef.set({
+          ownerUid: uid,
+          shopId,
+          shopCode,
+          shopName: String(settings.shopName || '').slice(0, 120),
+          currency: String(settings.currency || 'ج.م').slice(0, 10),
+          createdAt: now,
+          updatedAt: now
+        });
+      }
+
       const safeProducts = (Array.isArray(forSaleItems) ? forSaleItems : [])
-        .filter((it) => Boolean(it && it.forSale))
-        .slice(0, 120)
-        .map((it) => ({
-          id: String(it.id || ''),
+        .filter((it) => Boolean(it && it.forSale && it.id))
+        .slice(0, 120);
+      for (const it of safeProducts) {
+        const pid = String(it.id).slice(0, 80);
+        const prodRef = sfRef.collection('products').doc(pid);
+        let prodCreatedAt = it.createdAt || now;
+        try {
+          const pSnap = await prodRef.get();
+          if (pSnap.exists && pSnap.data() && pSnap.data().createdAt) {
+            prodCreatedAt = pSnap.data().createdAt;
+          }
+        } catch (e) {}
+        await prodRef.set({
+          id: pid,
           name: String(it.name || '').slice(0, 140),
           category: String(it.category || 'أخرى').slice(0, 60),
           condition: String(it.condition || 'جديد').slice(0, 50),
           sellPrice: Math.max(0, Number(it.sellPrice) || 0),
-          qty: Math.max(0, Number(it.qty) || 0),
+          qty: Math.max(0, Math.round(Number(it.qty) || 0)),
           warranty: String(it.warranty || '').slice(0, 80),
           description: String(it.description || '').slice(0, 260),
-          forSale: true
-        }));
-      await fbDb.collection('public_storefronts').doc(shopCode).set({
-        ownerUid: uid,
-        shopId,
-        shopCode,
-        shopName: String(settings.shopName || '').slice(0, 120),
-        currency: String(settings.currency || 'ج.م').slice(0, 10),
-        products: safeProducts,
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
-      lastSyncAt = new Date().toISOString();
+          forSale: true,
+          createdAt: prodCreatedAt,
+          updatedAt: now
+        });
+      }
+      lastSyncAt = now;
       return true;
     } catch (e) {
       console.warn('syncPublicStorefront failed:', e.message);
@@ -655,10 +748,11 @@
     if (!connected || !fbDb || !shopCode) return null;
     try {
       const code = String(shopCode).trim().toUpperCase();
-      const doc = await fbDb.collection('public_storefronts').doc(code).get();
-      if (!doc.exists) return null;
-      const data = doc.data();
-      return Array.isArray(data && data.products) ? data.products.filter((p) => p.forSale !== false) : [];
+      const snap = await fbDb.collection('public_storefronts').doc(code).collection('products').limit(120).get();
+      if (!snap.empty) {
+        return snap.docs.map((d) => Object.assign({ id: d.id }, d.data())).filter((p) => p.forSale !== false);
+      }
+      return [];
     } catch (e) {
       return null;
     }
@@ -668,11 +762,14 @@
     if (!connected || !fbDb || !shopCode || !order) return false;
     try {
       const code = String(shopCode).trim().toUpperCase();
+      const uid = getCurrentUid();
+      const now = new Date().toISOString();
       await fbDb.collection('public_store_orders').add({
+        ownerUid: uid,
         shopCode: code,
         productId: String(order.productId || '').slice(0, 80),
         productName: String(order.productName || '').slice(0, 140),
-        qty: Math.max(1, Math.min(99, Number(order.qty) || 1)),
+        qty: Math.max(1, Math.min(99, Math.round(Number(order.qty) || 1))),
         unitPrice: Math.max(0, Number(order.unitPrice) || 0),
         totalAmount: Math.max(0, Number(order.totalAmount) || 0),
         customerName: String(order.customerName || '').slice(0, 100),
@@ -680,7 +777,8 @@
         deliveryMethod: String(order.deliveryMethod || 'استلام من المحل').slice(0, 60),
         note: String(order.note || '').slice(0, 300),
         status: 'pending',
-        at: new Date().toISOString()
+        createdAt: now,
+        at: now
       });
       return true;
     } catch (e) {
@@ -716,19 +814,16 @@
     try {
       const code = String(ticketNo).trim().toUpperCase();
       const now = new Date().toISOString();
-      const newStatus = decision === 'approve' ? 'repairing' : 'rejected';
-      const dur = Math.max(15, Number(durationMinutes) || 120);
-      const readyAt = decision === 'approve' ? new Date(Date.now() + dur * 60000).toISOString() : null;
-      await fbDb.collection('public_tracking').doc(code).update({
-        status: newStatus,
-        readyAt,
-        customerApproval: {
-          decision: decision === 'approve' ? 'approved' : 'rejected',
-          at: now,
-          amount: Number(estimatedCost) || 0,
-          note: String(note || '').slice(0, 200)
-        },
-        updatedAt: now
+      const uid = getCurrentUid();
+      await fbDb.collection('public_tracking_actions').add({
+        ownerUid: uid,
+        ticketNo: code,
+        actionType: 'approval',
+        decision: decision === 'approve' ? 'approved' : 'rejected',
+        amount: Math.max(0, Number(estimatedCost) || 0),
+        durationMinutes: Math.max(15, Math.min(525600, Number(durationMinutes) || 120)),
+        note: String(note || '').slice(0, 200),
+        createdAt: now
       });
       return true;
     } catch (e) {
@@ -742,29 +837,17 @@
     try {
       const code = String(ticketNo).trim().toUpperCase();
       const now = new Date().toISOString();
-      if (decision === 'confirm') {
-        await fbDb.collection('public_tracking').doc(code).update({
-          status: 'delivered',
-          deliveredAt: now,
-          deliveryConfirmation: {
-            status: 'confirmed_by_customer',
-            at: now,
-            note: String(note || '').slice(0, 300)
-          },
-          updatedAt: now
-        });
-      } else {
-        await fbDb.collection('public_tracking').doc(code).update({
-          status: 'delivery_disputed',
-          deliveredAt: null,
-          deliveryConfirmation: {
-            status: 'disputed',
-            at: now,
-            note: String(note || 'اعترض العميل على التسليم').slice(0, 300)
-          },
-          updatedAt: now
-        });
-      }
+      const uid = getCurrentUid();
+      await fbDb.collection('public_tracking_actions').add({
+        ownerUid: uid,
+        ticketNo: code,
+        actionType: 'delivery',
+        decision: decision === 'confirm' ? 'confirmed_by_customer' : 'disputed',
+        amount: 0,
+        durationMinutes: 0,
+        note: String(note || '').slice(0, 300),
+        createdAt: now
+      });
       return true;
     } catch (e) {
       console.warn('submitPublicDeliveryResponse failed:', e.message);
@@ -820,8 +903,11 @@
       return false;
     }
     try {
+      const uid = getCurrentUid();
+      const emailClean = isValidEmailStr(ad.advertiserEmail) ? String(ad.advertiserEmail).trim().slice(0, 100) : '';
       await fbDb.collection('ad_requests').doc(String(ad.id)).set({
         id: String(ad.id),
+        ownerUid: uid,
         adCode: String(ad.adCode || '').slice(0, 24),
         packageId: String(ad.packageId || 'featured_7d').slice(0, 32),
         billingCycle: ad.billingCycle === 'yearly' ? 'yearly' : 'monthly',
@@ -833,7 +919,7 @@
         countryIso: String(ad.countryIso || 'EG').slice(0, 10),
         advertiserName: String(ad.advertiserName || '').slice(0, 80),
         advertiserPhone: String(ad.advertiserPhone || '').slice(0, 32),
-        advertiserEmail: String(ad.advertiserEmail || '').slice(0, 100),
+        advertiserEmail: emailClean,
         title: String(ad.title || '').slice(0, 80),
         description: String(ad.description || '').slice(0, 200),
         mediaType: ad.mediaType === 'video' ? 'video' : 'image',
@@ -847,7 +933,7 @@
         paymentMethod: String(ad.paymentMethod || '').slice(0, 80),
         paymentRef: String(ad.paymentRef || '').slice(0, 80),
         paymentReceiptCode: String(ad.paymentReceiptCode || '').slice(0, 32),
-        status: 'pending',
+        status: 'pending_review',
         createdAt: ad.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString()
       });
@@ -898,8 +984,9 @@
       } else {
         await fbDb.collection('public_ads').doc(id).delete().catch(() => {});
       }
+      const cloudAdStatus = (!ad.status || ad.status === 'pending') ? 'pending_review' : String(ad.status);
       await fbDb.collection('ad_requests').doc(id).set({
-        status: String(ad.status || 'pending'),
+        status: cloudAdStatus,
         reviewNote: String(ad.reviewNote || '').slice(0, 300),
         reviewedBy: String(ad.reviewedBy || '').slice(0, 80),
         reviewedAt: ad.reviewedAt || new Date().toISOString(),
@@ -930,7 +1017,11 @@
     if (!connected || !fbDb) return null;
     try {
       const snap = await fbDb.collection('ad_requests').orderBy('createdAt', 'desc').limit(150).get();
-      return snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+      return snap.docs.map((d) => {
+        const row = Object.assign({ id: d.id }, d.data());
+        if (row.status === 'pending_review') row.status = 'pending';
+        return row;
+      });
     } catch (e) {
       return null;
     }

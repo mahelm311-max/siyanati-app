@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // ===============================================================
-// Siyanati — Cloud Firestore Security Rules
+// Siyanati Pro v13 — Hardened Cloud Firestore Security Rules
 // Multi-tenant Mobile & Laptop Repair Shop SaaS
 // ===============================================================
 //
@@ -9,46 +9,60 @@ rules_version = '2';
 // ===============================================================
 //
 // 1. Collection: shops/{shopId}
-//    Document ID: shop_<ownerUid> (or unique shop identifier)
-//    Access: Shop owner (ownerUid == request.auth.uid) & Super Admin. Delete: Super Admin only.
+//    Document ID: shop_<ownerUid> (strictly enforced on non-admin create)
+//    Access:
+//      - read: Primary Developer OR shop owner (resource.data.ownerUid == request.auth.uid)
+//      - create: Primary Developer OR authenticated owner on canonical shop_<uid> (free tier ONLY:
+//        plan=='free', subscriptionStatus=='free', trialUsed==false, trialEndsAt==null, paidEndsAt==null)
+//      - update: Primary Developer OR shop owner (ownerUid, shopCode, plan, subscriptionStatus,
+//        trialUsed, trialEndsAt, paidEndsAt, createdAt STRICTLY IMMUTABLE for non-admins)
+//      - delete: Primary Developer ONLY
 //    Fields:
-//      - ownerUid: string (required, 1..128, immutable for non-admins)
+//      - ownerUid: string (required, 1..128, immutable)
+//      - shopCode: string (required, 2..40, immutable for non-admins)
 //      - shopName: string (required, 0..120)
 //      - phone: string (required, 0..32)
 //      - address: string (required, 0..250)
 //      - workingHours: string (optional, 0..150)
 //      - currency: string (required, 1..16)
 //      - countryIso: string (required, 2..8)
-//      - plan: string (required, enum: 'free' | 'shop' | 'center')
-//      - billingCycle: string (required, enum: 'monthly' | 'yearly')
-//      - subscriptionStatus: string (required, enum: 'free' | 'trial' | 'active' | 'expired' | 'suspended')
-//      - trialUsed: bool (required; once true, immutable for non-admins)
-//      - trialEndsAt: timestamp | ISO-8601 string | null (optional; immutable once set for non-admins)
-//      - paidEndsAt: timestamp | ISO-8601 string | null (optional; server/super-admin OR verified payment receipt)
-//      - lastPaymentReceiptId: string | null (optional, 0..128; required 4..128 when owner activates paid plan)
+//      - plan: string (required, enum 'free'|'shop'|'center'; 'free' on owner create, immutable for non-admins)
+//      - requestedPlan: string (optional, enum 'free'|'shop'|'center')
+//      - billingCycle: string (required, enum 'monthly'|'yearly')
+//      - subscriptionStatus: string (required, enum 'free'|'trial'|'active'|'expired'|'suspended'; 'free' on owner create, immutable for non-admins)
+//      - trialUsed: bool (required; false on owner create, immutable for non-admins)
+//      - trialEndsAt: timestamp | ISO-8601 string | null (optional; null on owner create, immutable for non-admins)
+//      - paidEndsAt: timestamp | ISO-8601 string | null (optional; null on owner create, immutable for non-admins)
+//      - lastPaymentReceiptId: string | null (optional, 0..128)
 //      - ticketsCount: int (required, 0..10000000)
 //      - ownerName: string (optional, 0..100)
 //      - city: string (optional, 0..100)
-//      - createdAt: timestamp | ISO-8601 string (optional, immutable once set)
+//      - createdAt: timestamp | ISO-8601 string (required, immutable)
 //      - updatedAt: timestamp | ISO-8601 string (required)
 //
 // 2. Collection: shops/{shopId}/tickets/{ticketId}
 //    Document ID: ticketId
-//    Access: Parent shop owner (shops/{shopId}.ownerUid == request.auth.uid) & Super Admin ONLY. Never public.
-//    Contains private/sensitive data: partsCost, lockPin, lockPattern, notes, customerPhone, serial.
+//    Access: Parent shop owner (isShopOwner(shopId)) & Primary Developer ONLY. Never public.
+//    Contains private/sensitive data: partsCost, lockPin, lockPattern, pickupPin, intakeSignature, notes, customerPhone, serial.
 //    Fields:
-//      - id: string (optional, must match ticketId if present)
+//      - id: string (optional, must match ticketId if present, immutable)
 //      - ticketNo: string (required, 1..40)
+//      - pickupPin: string (optional, 0..16, private)
 //      - customerName: string (required, 0..120)
 //      - customerPhone: string (required, 0..40)
-//      - deviceType: string (required, enum: 'mobile' | 'laptop' | 'tablet' | 'watch' | 'other')
+//      - deviceType: string (required, enum 'mobile'|'laptop'|'tablet'|'watch'|'other')
 //      - brandModel: string (required, 0..120)
 //      - color: string (optional, 0..60)
 //      - serial: string (optional, 0..80)
-//      - lockType: string (optional, enum: 'none' | 'pin' | 'pattern' | 'password')
+//      - lockType: string (optional, enum 'none'|'pin'|'pattern'|'password')
 //      - lockPin: string (optional, 0..64)
-//      - lockPattern: list (optional, max 9 items)
-//      - checklist: list (optional, max 30 items)
+//      - lockPattern: list<int 0..9> (optional, max 9 items, every element validated)
+//      - checklist: list<string 0..80> (optional, max 20 items, every element validated)
+//      - preCheck: map | null (optional, { powerOffUntestable?: bool, items?: map<checkId, 'ok'|'fault'|'untested'> })
+//      - dataBackupAck: bool (optional)
+//      - intakeSignature: string | null (optional, '' or data:image/ <= 200000 chars)
+//      - intakeSignedAt: timestamp | ISO-8601 string | null (optional)
+//      - receivedBy: string (optional, 0..100)
 //      - issue: string (required, 0..1000)
 //      - notes: string (optional, 0..2000)
 //      - estimatedCost: number (required, 0..10000000)
@@ -58,47 +72,41 @@ rules_version = '2';
 //      - technician: string (optional, 0..100)
 //      - branchId: string (optional, 0..64)
 //      - branchName: string (optional, 0..120)
-//      - status: string (required, enum: received|diagnosing|awaiting_approval|awaiting_part|repairing|ready|delivery_pending|delivery_disputed|delivered|rejected)
+//      - status: string (required, valid ticket status enum)
 //      - durationMinutes: number (optional, 0..525600)
 //      - readyAt: timestamp | ISO-8601 string | null (optional)
-//      - dueDate: YYYY-MM-DD string | ISO-8601 string | timestamp | '' | null (optional)
+//      - dueDate: YYYY-MM-DD | ISO-8601 | timestamp | '' | null (optional)
 //      - deliveredAt: timestamp | ISO-8601 string | null (optional)
 //      - deliveryMarkedAt: timestamp | ISO-8601 string | null (optional)
 //      - deliveryAutoConfirmAt: timestamp | ISO-8601 string | null (optional)
-//      - deliveryConfirmation: map | null (optional, { status: 'confirmed_by_customer'|'auto_confirmed_24h'|'disputed', at, note? })
-//      - pickupPin: string (optional, 0..16, private security code — NEVER mirrored to public_tracking)
-//      - preCheck: map | null (optional, { powerOffUntestable?: bool, items?: map<checkId, 'ok'|'fault'|'untested'> })
-//      - dataBackupAck: bool (optional)
-//      - intakeSignature: string | null (optional, empty or data:image/ URL <= 200000 chars — NEVER mirrored to public_tracking)
-//      - intakeSignedAt: timestamp | ISO-8601 string | null (optional)
-//      - receivedBy: string (optional, 0..100)
-//      - handover: map | null (optional, { pinVerified, delegated, receiverName?, receiverId?, postChecks, photos?, signature?, deliveredBy?, at })
+//      - deliveryConfirmation: map | null (optional)
+//      - handover: map | null (optional, private handover record with bounded elements)
 //      - customerRating: map | null (optional, { stars: int 1..5, pct: number 0..100, note?: string 0..400, at })
-//      - photos: list (optional, max 10 items)
+//      - photos: list (optional, stripped to empty [] on cloud sync, max 0 items)
 //      - photosCount: int (optional, 0..50)
-//      - customerApproval: map | null (optional, { decision, at, amount, note? })
-//      - history: list (optional, max 100 items)
+//      - customerApproval: map | null (optional)
+//      - history: list<map{status, at, note}> (optional, max 15 items, every element validated)
 //      - createdAt: timestamp | ISO-8601 string (required, immutable)
 //      - updatedAt: timestamp | ISO-8601 string (required)
 //
 // 3. Collection: shops/{shopId}/expenses/{expenseId}
 //    Document ID: expenseId
-//    Access: Parent shop owner & Super Admin ONLY. Never public.
+//    Access: Parent shop owner & Primary Developer ONLY. Never public.
 //    Fields:
-//      - id: string (optional, must match expenseId if present)
+//      - id: string (optional, matches expenseId if present, immutable)
 //      - title: string (required, 1..150)
 //      - category: string (required, 0..80)
 //      - amount: number (required, 0..10000000)
-//      - date: YYYY-MM-DD string | ISO-8601 string | timestamp (required)
+//      - date: YYYY-MM-DD | ISO-8601 | timestamp (required)
 //      - notes: string (optional, 0..500)
-//      - createdAt: timestamp | ISO-8601 string (optional, immutable)
+//      - createdAt: timestamp | ISO-8601 string (required, immutable)
 //      - updatedAt: timestamp | ISO-8601 string (optional)
 //
 // 4. Collection: shops/{shopId}/inventory/{itemId}
 //    Document ID: itemId
-//    Access: Parent shop owner & Super Admin ONLY. Never public.
+//    Access: Parent shop owner & Primary Developer ONLY. Never public.
 //    Fields:
-//      - id: string (optional, must match itemId if present)
+//      - id: string (optional, matches itemId if present, immutable)
 //      - name: string (required, 1..150)
 //      - sku: string (optional, 0..60)
 //      - qty: int (required, 0..1000000)
@@ -106,27 +114,22 @@ rules_version = '2';
 //      - buyPrice: number (required, 0..10000000)
 //      - sellPrice: number (required, 0..10000000)
 //      - notes: string (optional, 0..500)
-//      - createdAt: timestamp | ISO-8601 string (optional, immutable)
+//      - createdAt: timestamp | ISO-8601 string (required, immutable)
 //      - updatedAt: timestamp | ISO-8601 string (optional)
 //
 // 5. Collection: public_tracking/{ticketCode}
 //    Document ID: Uppercase ticket code (e.g. SR-1001)
 //    Access:
-//      - get: Public (exact document lookup only)
-//      - list: Denied (prevents customer/ticket enumeration)
-//      - create/delete: Authenticated owner of shopId OR Super Admin
-//      - update: Authenticated owner of shopId OR Super Admin, OR public customer:
-//                (a) when existing status == 'awaiting_approval', ONLY modifying
-//                    ['status', 'customerApproval', 'readyAt', 'updatedAt']
-//                (b) when existing status == 'delivery_pending', ONLY modifying
-//                    ['status', 'deliveredAt', 'deliveryConfirmation', 'updatedAt']
-//    Strictly excludes private fields (NO partsCost, lockPin, lockPattern, pickupPin,
-//    intakeSignature, notes, customerPhone, receiverName, receiverId, handover.signature).
+//      - get: Authenticated users ONLY (including Firebase Anonymous Auth)
+//      - list: Primary Developer ONLY (prevents ticket enumeration)
+//      - create/update/delete: Parent shop owner (isShopOwner(shopId)) OR Primary Developer ONLY.
+//        Direct public customer mutation is strictly DENIED; customers submit actions via public_tracking_actions.
+//    Strictly excludes private fields (NO partsCost, lockPin, lockPattern, pickupPin, intakeSignature, notes, customerPhone).
 //    Fields:
 //      - shopId: string (required, 1..128, immutable)
 //      - ticketId: string (required, 1..128, immutable)
-//      - ticketNo: string (required, must equal ticketCode, immutable)
-//      - customerName: string (optional, 0..120)
+//      - ticketNo: string (required, 1..40, must equal ticketCode, immutable)
+//      - customerName: string (optional, 0..120, masked)
 //      - shopName: string (required, 0..120)
 //      - shopPhone: string (optional, 0..32)
 //      - shopAddress: string (optional, 0..250)
@@ -140,42 +143,79 @@ rules_version = '2';
 //      - deposit: number (required, 0..10000000)
 //      - warrantyDays: number (required, 0..3650)
 //      - durationMinutes: number (required, 0..525600)
-//      - preCheck: map | null (optional, { powerOffUntestable?: bool, items?: map<checkId, 'ok'|'fault'|'untested'> })
-//      - hasPickupPin: bool (optional — boolean indicator ONLY, never the PIN value)
-//      - hasIntakeSignature: bool (optional — boolean indicator ONLY, never the signature payload)
-//      - handover: map | null (optional, { pinVerified: bool, delegated: bool, postChecks: list<=15, hasSignature: bool, at: date|null })
+//      - preCheck: map | null (optional)
+//      - hasPickupPin: bool (optional)
+//      - hasIntakeSignature: bool (optional)
+//      - handover: map | null (optional, public-safe summary with every postCheck validated)
 //      - readyAt: timestamp | ISO-8601 string | null (optional)
 //      - deliveredAt: timestamp | ISO-8601 string | null (optional)
 //      - deliveryMarkedAt: timestamp | ISO-8601 string | null (optional)
 //      - deliveryAutoConfirmAt: timestamp | ISO-8601 string | null (optional)
-//      - deliveryConfirmation: map | null (optional, { status: 'confirmed_by_customer'|'auto_confirmed_24h'|'disputed', at, note? })
-//      - customerApproval: map | null (optional, { decision: 'approved'|'rejected', at, amount, note? })
+//      - deliveryConfirmation: map | null (optional)
+//      - customerApproval: map | null (optional)
 //      - createdAt: timestamp | ISO-8601 string (required, immutable)
 //      - updatedAt: timestamp | ISO-8601 string (required)
 //
-// 6. Collection: public_storefronts/{shopCode}
+// 6. Collection: public_tracking_actions/{actionId}
+//    Document ID: Auto-generated actionId
+//    Access:
+//      - create: Authenticated user (incl. anonymous) where ownerUid == request.auth.uid AND target public_tracking/{ticketNo} exists
+//      - read: Primary Developer OR action creator (ownerUid == request.auth.uid) OR owner of the target ticket's shop
+//      - update/delete: Primary Developer ONLY (append-only customer response log)
+//    Fields:
+//      - ownerUid: string (required, 1..128, immutable)
+//      - ticketNo: string (required, 1..40, must exist in public_tracking, immutable)
+//      - actionType: string (required, enum 'approval'|'delivery')
+//      - decision: string (required, 'approved'|'rejected' for approval; 'confirmed_by_customer'|'disputed' for delivery)
+//      - amount: number (required, 0..10000000; 0 for delivery)
+//      - durationMinutes: number (required, 0..525600; 15..525600 for approval, 0 for delivery)
+//      - note: string (required, 0..300; 0..200 for approval)
+//      - createdAt: timestamp | ISO-8601 string (required, immutable)
+//
+// 7. Collection: public_storefronts/{shopCode}
 //    Document ID: Uppercase shop code (e.g. SH-1001)
 //    Access:
-//      - get: Public (exact document lookup by shopCode)
-//      - list: Denied (prevents scraping/enumerating all shop storefronts)
-//      - create/update/delete: Authenticated storefront owner (ownerUid == request.auth.uid) OR Super Admin
-//    Strictly excludes sensitive inventory fields (NO buyPrice at top level or in product items).
+//      - get: Public (exact shopCode lookup)
+//      - list: Primary Developer ONLY
+//      - create/update/delete: Verified owner of shops/{shopId} (with matching shopCode) AND canonical
+//        public_shops/{shopCode} lock owner (ownsPublicShop(shopCode)) OR Primary Developer
+//    Metadata-only parent document (NO products array on parent document).
 //    Fields:
 //      - ownerUid: string (required, 1..128, immutable)
 //      - shopId: string (required, 1..128, immutable)
-//      - shopCode: string (required, 2..40, must equal document ID, immutable)
+//      - shopCode: string (required, 2..40, must equal doc ID and shops/{shopId}.shopCode, immutable)
 //      - shopName: string (required, 0..120)
 //      - currency: string (required, 1..16)
-//      - products: list (required, max 120 items; public For-Sale product maps, no buyPrice)
+//      - createdAt: timestamp | ISO-8601 string (required, immutable)
 //      - updatedAt: timestamp | ISO-8601 string (required)
 //
-// 7. Collection: public_store_orders/{orderId}
+// 7b. Subcollection: public_storefronts/{shopCode}/products/{productId}
+//     Document ID: productId
+//     Access:
+//       - read: Public (For-Sale catalog only; buyPrice strictly forbidden)
+//       - create/update/delete: Verified storefront owner (isStorefrontOwner(shopCode)) OR Primary Developer
+//     Fields:
+//       - id: string (required, 1..80, must match productId, immutable)
+//       - name: string (required, 1..140)
+//       - category: string (optional, 0..60)
+//       - condition: string (optional, 0..50)
+//       - sellPrice: number (required, 0..10000000)
+//       - qty: int (required, 0..1000000)
+//       - warranty: string (optional, 0..80)
+//       - description: string (optional, 0..260)
+//       - forSale: bool (required, strictly true)
+//       - createdAt: timestamp | ISO-8601 string (required, immutable)
+//       - updatedAt: timestamp | ISO-8601 string (required)
+//
+// 8. Collection: public_store_orders/{orderId}
 //    Document ID: Auto-generated orderId
 //    Access:
-//      - create: Public customers submitting a purchase order (status MUST be 'pending')
-//      - read/update/delete: Super Admin OR verified owner of public_storefronts/{shopCode} ONLY.
-//        Public read/list is strictly DENIED to protect customer PII (customerPhone, customerName).
+//      - create: Authenticated customer where ownerUid == request.auth.uid, status == 'pending', and public_storefronts/{shopCode} exists
+//      - read: Primary Developer OR order owner (ownerUid == request.auth.uid) OR verified storefront owner (isStorefrontOwner(shopCode))
+//      - update: Primary Developer OR verified storefront owner (ONLY status & updatedAt mutable; all order/PII fields immutable)
+//      - delete: Primary Developer ONLY
 //    Fields:
+//      - ownerUid: string (required, 1..128, immutable)
 //      - shopCode: string (required, 2..40, immutable)
 //      - productId: string (required, 1..80, immutable)
 //      - productName: string (required, 1..140, immutable)
@@ -187,17 +227,19 @@ rules_version = '2';
 //      - deliveryMethod: string (required, 1..60, immutable)
 //      - note: string (required, 0..300, immutable)
 //      - status: string (required, 'pending' on create; enum 'pending'|'confirmed'|'completed'|'cancelled')
-//      - at: timestamp | ISO-8601 string (required, immutable)
-// 8. Collection: ad_requests/{adId}
+//      - at: timestamp | ISO-8601 string (optional, immutable if present)
+//      - createdAt: timestamp | ISO-8601 string (required, immutable)
+//      - updatedAt: timestamp | ISO-8601 string (optional)
+//
+// 9. Collection: ad_requests/{adId}
 //    Document ID: adId
 //    Access:
-//      - create: Public advertisers submitting a sponsored ad request (status MUST be 'pending',
-//        strict schema/type/length bounds, no review fields)
-//      - read/update/delete: Authorized developers ONLY (primary developer mahelm311@gmail.com,
-//        custom claim admin==true/primaryDeveloper==true, or active platform_developers doc with permissions.ads==true)
-//    Contains advertiser PII & payment references (advertiserPhone, advertiserEmail, paymentRef) — NEVER public-readable.
+//      - create: Authenticated advertiser where ownerUid == request.auth.uid, status == 'pending_review', no review fields
+//      - read: Primary Developer OR advertiser owner (resource.data.ownerUid == request.auth.uid)
+//      - update/delete: Primary Developer ONLY
 //    Fields:
-//      - id: string (optional, must match adId if present)
+//      - id: string (optional, matches adId if present, immutable)
+//      - ownerUid: string (required, 1..128, immutable)
 //      - adCode: string (required, 2..24)
 //      - packageId: string (required, 2..32)
 //      - billingCycle: string (optional, enum 'monthly'|'yearly')
@@ -209,11 +251,11 @@ rules_version = '2';
 //      - countryIso: string (optional, 2..10)
 //      - advertiserName: string (required, 1..80)
 //      - advertiserPhone: string (required, 1..32)
-//      - advertiserEmail: string (optional, 0..100)
+//      - advertiserEmail: string (optional, '' or valid email 5..100)
 //      - title: string (required, 1..80)
 //      - description: string (required, 1..200)
 //      - mediaType: string (optional, enum 'image'|'video')
-//      - videoUrl: string (optional, '' or http(s):// URL, 0..350)
+//      - videoUrl: string (optional, '' or http(s):// URL 0..350)
 //      - promoCode: string (optional, 0..24)
 //      - ctaType: string (required, enum 'whatsapp'|'phone'|'url'|'shop')
 //      - ctaValue: string (required, 1..200)
@@ -223,7 +265,7 @@ rules_version = '2';
 //      - paymentMethod: string (optional, 0..80)
 //      - paymentRef: string (required, 1..80)
 //      - paymentReceiptCode: string (optional, 0..32)
-//      - status: string (required, 'pending' on public create; enum 'pending'|'approved'|'rejected'|'paused'|'expired')
+//      - status: string (required, 'pending_review' on create; enum 'pending_review'|'approved'|'rejected'|'paused'|'expired')
 //      - reviewNote: string (optional, 0..300; developer-only)
 //      - reviewedBy: string (optional, 0..80; developer-only)
 //      - reviewedAt: timestamp | ISO-8601 string | null (optional; developer-only)
@@ -232,165 +274,52 @@ rules_version = '2';
 //      - createdAt: timestamp | ISO-8601 string (required, immutable)
 //      - updatedAt: timestamp | ISO-8601 string (required)
 //
-// 9. Collection: public_ads/{adId}
-//    Document ID: adId
-//    Access:
-//      - read (get/list): Public ONLY where resource.data.status == 'approved' (or authorized ads developer)
-//      - create/update/delete: Authorized ads developers ONLY
-//    Strictly excludes private PII/payment fields (NO advertiserPhone, advertiserEmail, paymentRef, paymentReceiptCode, price, reviewNote).
-//    Fields:
-//      - id: string (optional, must match adId if present)
-//      - adCode: string (required, 2..24)
-//      - packageId: string (required, 2..32)
-//      - billingCycle: string (optional, enum 'monthly'|'yearly')
-//      - durationDays: int (required, 1..366)
-//      - maxDurationSec: number (optional, 5..60)
-//      - intervalMinutes: number (optional, 15..1440)
-//      - advertiserName: string (required, 1..80)
-//      - title: string (required, 1..80)
-//      - description: string (required, 1..200)
-//      - mediaType: string (optional, enum 'image'|'video')
-//      - videoUrl: string (optional, '' or http(s):// URL, 0..350)
-//      - promoCode: string (optional, 0..24)
-//      - ctaType: string (required, enum 'whatsapp'|'phone'|'url'|'shop')
-//      - ctaValue: string (required, 1..200)
-//      - ctaLabel: string (optional, 0..40)
-//      - targetCountry: string (optional, 2..10)
-//      - targetAudience: string (required, enum 'all'|'customers'|'shops')
-//      - status: string (required, enum 'approved'|'paused'|'expired')
-//      - startsAt: timestamp | ISO-8601 string (required)
-//      - expiresAt: timestamp | ISO-8601 string | null (optional)
-//      - reviewedAt: timestamp | ISO-8601 string | null (optional)
-//      - updatedAt: timestamp | ISO-8601 string (required)
-//
-// 10. Collection: platform_developers/{devId}
-//     Document ID: dev_primary_1, developer UID, developer email, or dev_* slot ID (max 5 slots)
+// 10. Collection: public_ads/{adId}
+//     Document ID: adId
 //     Access:
-//       - read: Primary developer OR authenticated verified active developer reading their own doc
-//       - create/update/delete: Primary developer ONLY (verified email mahelm311@gmail.com OR custom claim primaryDeveloper==true)
-//       - Primary developer doc (dev_primary_1 / mahelm311@gmail.com) can NEVER be deleted or disabled.
-//     Fields:
-//       - id: string (optional, must match devId if present)
-//       - uid: string (optional, 0..128)
-//       - slot: int (required, 1..5; slot 1 reserved for primary developer)
-//       - name: string (required, 1..100)
-//       - title: string (optional, 0..120)
-//       - email: string (required, valid email, 5..120)
-//       - isPrimary: bool (required; true ONLY for dev_primary_1 / mahelm311@gmail.com)
-//       - active: bool (required)
-//       - permissions: map (required, exact keys { shops, customers, ads, permissions } all bool;
-//         permissions.permissions MUST be false for non-primary developers)
-//       - createdAt: timestamp | ISO-8601 string (required, immutable)
-//       - updatedAt: timestamp | ISO-8601 string (optional)
-//       - lastLoginAt: timestamp | ISO-8601 string | null (optional)
+//       - read: Public ONLY where resource.data.status == 'approved' (or Primary Developer)
+//       - create/update/delete: Primary Developer ONLY (adCode & startsAt immutable on update)
+//     Strictly excludes private advertiser PII & payment references.
 //
-// 11. Collection: public_shops/{shopCode}
+// 11. Collection: platform_developers/{devId}
+//     Document ID: dev_primary_1 or dev_* slot ID (max 5 slots)
+//     Access: Primary Developer ONLY for read, create, update, delete.
+//     Primary developer record (dev_primary_1 / mahelm311@gmail.com) can NEVER be deleted or disabled.
+//
+// 12. Collection: public_shops/{shopCode}
 //     Document ID: Uppercase shop code (e.g. SH-1001)
 //     Access:
 //       - read (get/list): Public (global live Shops Directory via onSnapshot)
-//       - create/update: Authenticated shop owner (ownerUid == request.auth.uid) OR Authorized Shops Developer / Super Admin
-//       - delete: Super Admin ONLY
-//     Strictly excludes sensitive fields (NO ownerPin, passwordHash, email, paidEndsAt, trialEndsAt, lastPaymentReceiptId).
-//     Fields:
-//       - shopCode: string (required, 2..40, must match doc ID, immutable)
-//       - shopId: string (required, 1..128, immutable for non-admins)
-//       - ownerUid: string (required, 1..128, immutable for non-admins)
-//       - shopName: string (required, 1..120)
-//       - ownerName: string (optional, 0..100)
-//       - phone: string (optional, 0..32)
-//       - city: string (optional, 0..140)
-//       - specialty: string (optional, 0..160)
-//       - currency: string (required, 1..16)
-//       - countryIso: string (optional, 2..10)
-//       - plan: string (required, enum 'free'|'shop'|'center')
-//       - billingCycle: string (required, enum 'monthly'|'yearly')
-//       - status: string (required, enum 'free'|'trial'|'active'|'expired'|'suspended')
-//       - ticketsCount: int (required, 0..10000000)
-//       - forSaleCount: int (required, 0..100000)
-//       - ratingAvg: number (required, 0..5)
-//       - ratingCount: int (required, 0..1000000)
-//       - verifiedDocs: bool (optional)
-//       - workingHours: string (optional, 0..150)
-//       - createdAt: timestamp | ISO-8601 string (required)
-//       - updatedAt: timestamp | ISO-8601 string (required)
+//       - create: Primary Developer OR verified shop owner (ownsShopWithCode(shopId, shopCode)) with
+//         ownerUid == request.auth.uid, plan=='free', status=='free', ratingAvg==0, ratingCount==0, verifiedDocs==false
+//       - update: Primary Developer OR verified shop owner (shopCode, shopId, ownerUid, plan, status,
+//         ratingAvg, ratingCount, verifiedDocs, createdAt STRICTLY IMMUTABLE for non-admins)
+//       - delete: Primary Developer ONLY
+//     Strictly excludes private/sensitive fields (NO ownerPin, passwordHash, email, paidEndsAt, trialEndsAt, lastPaymentReceiptId).
 //
-// 12. Collection: registered_customers/{customerId}
+// 13. Collection: registered_customers/{customerId}
 //     Document ID: customerId
 //     Access:
-//       - read (get/list): Owner (ownerUid == request.auth.uid) OR Super Admin / Authorized Developer (permissions.customers == true)
-//       - create: Authenticated user where ownerUid == request.auth.uid (or Authorized Customers Developer)
-//       - update: Owner (ownerUid & createdAt immutable) OR Super Admin / Authorized Customers Developer
-//       - delete: Super Admin ONLY
+//       - read: Primary Developer OR owner (resource.data.ownerUid == request.auth.uid)
+//       - create: Primary Developer OR authenticated owner (customerPlan=='cust_free', planExpiresAt==null)
+//       - update: Primary Developer OR owner (id, ownerUid, role, customerPlan, planExpiresAt, createdAt STRICTLY IMMUTABLE)
+//       - delete: Primary Developer ONLY
 //     Strictly excludes passwordHash and secrets. PII protected from non-owners.
-//     Fields:
-//       - id: string (required, 1..128, matches customerId, immutable)
-//       - ownerUid: string (required, 1..128, immutable)
-//       - name: string (required, 1..100)
-//       - phone: string (optional, 0..32)
-//       - email: string (optional, '' or valid email 5..120)
-//       - role: string (required, strictly 'customer', immutable)
-//       - customerPlan: string (required, enum 'cust_free'|'cust_plus'|'cust_vip')
-//       - customerBillingCycle: string (required, enum 'monthly'|'yearly')
-//       - planPaymentRef: string (optional, 0..80)
-//       - planExpiresAt: timestamp | ISO-8601 string | null (optional)
-//       - countryIso: string (optional, 2..10)
-//       - createdAt: timestamp | ISO-8601 string (required, immutable)
-//       - lastLoginAt: timestamp | ISO-8601 string | null (optional)
-//       - updatedAt: timestamp | ISO-8601 string (required)
 //
-// 13. Collection: support_requests/{reqId}
+// 14. Collection: support_requests/{reqId}
 //     Document ID: reqId
 //     Access:
-//       - read (get/list): Owner (ownerUid == request.auth.uid) OR Super Admin / Authorized Developer
-//       - create: Any authenticated user (incl. anonymous) where ownerUid == request.auth.uid, status == 'open', adminReply == ''
-//       - update: Super Admin / Authorized Developer ONLY (status, adminReply, repliedBy, repliedAt, updatedAt only)
-//       - delete: Super Admin ONLY
-//     Fields:
-//       - id: string (required, 1..128, matches reqId, immutable)
-//       - reqCode: string (required, 3..24, immutable)
-//       - ownerUid: string (required, 1..128, immutable)
-//       - type: string (required, enum 'request'|'complaint'|'suggestion', immutable)
-//       - senderRole: string (required, enum 'owner'|'tech'|'customer'|'advertiser'|'guest', immutable)
-//       - senderName: string (required, 1..100, immutable)
-//       - senderPhone: string (optional, 0..32, immutable)
-//       - senderEmail: string (optional, '' or valid email 5..120, immutable)
-//       - shopOrTicketRef: string (optional, 0..60, immutable)
-//       - subject: string (required, 2..140, immutable)
-//       - message: string (required, 4..2000, immutable)
-//       - status: string (required, 'open' on create; enum 'open'|'in_progress'|'resolved'|'closed')
-//       - adminReply: string (optional, 0..2000; '' on create; developer-only on update)
-//       - repliedBy: string (optional, 0..100; '' on create; developer-only on update)
-//       - repliedAt: timestamp | ISO-8601 string | null (optional; null on create; developer-only on update)
-//       - createdAt: timestamp | ISO-8601 string (required, immutable)
-//       - updatedAt: timestamp | ISO-8601 string (required)
+//       - read: Primary Developer OR owner (resource.data.ownerUid == request.auth.uid)
+//       - create: Authenticated user where ownerUid == request.auth.uid, status == 'open', no forged adminReply/repliedBy/repliedAt
+//       - update: Primary Developer ONLY (ONLY status, adminReply, repliedBy, repliedAt, updatedAt mutable; createdAt & ownerUid immutable)
+//       - delete: Primary Developer ONLY
 //
-// 14. Collection: payment_receipts/{receiptId}
+// 15. Collection: payment_receipts/{receiptId}
 //     Document ID: receiptId
 //     Access:
-//       - read (get/list): Owner (ownerUid == request.auth.uid) OR Super Admin / Authorized Developer
-//       - create: Authenticated user where ownerUid == request.auth.uid and status == 'verified_paid'
-//       - update: Denied (immutable payment audit ledger)
-//       - delete: Super Admin ONLY
-//     Fields:
-//       - id: string (required, 1..128, matches receiptId, immutable)
-//       - receiptCode: string (required, 4..32)
-//       - ownerUid: string (required, 1..128, immutable)
-//       - planType: string (required, enum 'shop'|'customer'|'ad')
-//       - planId: string (required, 1..40)
-//       - billingCycle: string (required, enum 'monthly'|'yearly')
-//       - amount: number (required, > 0 and <= 10000000)
-//       - currency: string (required, 1..16)
-//       - countryIso: string (optional, 2..10)
-//       - paymentChannel: string (required, enum 'card'|'transfer')
-//       - paymentMethod: string (required, 1..80)
-//       - paymentRef: string (required, 4..80)
-//       - payerName: string (required, 1..100)
-//       - payerPhone: string (optional, 0..32)
-//       - shopCode: string (optional, 0..40)
-//       - status: string (required, strictly 'verified_paid')
-//       - activatedAt: timestamp | ISO-8601 string (required, immutable)
-//       - expiresAt: timestamp | ISO-8601 string (required)
-//       - createdAt: timestamp | ISO-8601 string (required, immutable)
+//       - read: Primary Developer OR owner (resource.data.ownerUid == request.auth.uid)
+//       - create: Authenticated user where ownerUid == request.auth.uid AND status == 'pending_verification' (NEVER client 'verified_paid')
+//       - update/delete: Primary Developer ONLY (id, ownerUid, createdAt immutable on update)
 //
 // ===============================================================
 
@@ -398,7 +327,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // ===============================================================
-    // Core Auth & Ownership Helpers
+    // Core Auth, Single Verified Admin & Cross-Document Ownership Helpers
     // ===============================================================
 
     function isAuthenticated() {
@@ -409,164 +338,65 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    // Primary platform developer authority derived strictly from trusted Firebase Auth token claims.
+    // Single verified bootstrapped admin authority derived strictly from trusted Firebase Auth token claims.
     function isPrimaryDeveloper() {
-      return isAuthenticated() && (
-        request.auth.token.get('primaryDeveloper', false) == true ||
-        (
-          request.auth.token.get('email', '') == 'mahelm311@gmail.com' &&
-          request.auth.token.get('email_verified', false) == true
-        )
-      );
+      return isAuthenticated() &&
+             request.auth.token.get('email', '') == 'mahelm311@gmail.com' &&
+             request.auth.token.get('email_verified', false) == true;
     }
 
-    // Super admin authority derived strictly from trusted Firebase Auth token claims
-    // (never from client-controlled Firestore document fields).
-    function isSuperAdmin() {
-      return isPrimaryDeveloper() || (
-        isAuthenticated() && (
-          request.auth.token.get('admin', false) == true ||
-          (
-            request.auth.token.get('email', '') == 'mahmoud@siyanati.app' &&
-            request.auth.token.get('email_verified', false) == true
-          )
-        )
-      );
-    }
-
-    // Verifies an active co-developer record in platform_developers (writable ONLY by isPrimaryDeveloper()).
-    function isActiveDeveloperDoc(devPath) {
-      return exists(devPath) &&
-             get(devPath).data.active == true &&
-             (
-               get(devPath).data.get('uid', '') == request.auth.uid ||
-               (
-                 request.auth.token.get('email_verified', false) == true &&
-                 get(devPath).data.get('email', '') == request.auth.token.get('email', '')
-               )
-             );
-    }
-
-    function isActiveDeveloperWithPerm(devPath, permKey) {
-      return isActiveDeveloperDoc(devPath) &&
-             get(devPath).data.permissions is map &&
-             get(devPath).data.permissions.get(permKey, false) == true;
-    }
-
-    function isAuthorizedDeveloperWithPerm(permKey) {
-      return isSuperAdmin() || (
-        isAuthenticated() && (
-          isActiveDeveloperWithPerm(/databases/$(database)/documents/platform_developers/$(request.auth.uid), permKey) ||
-          (
-            request.auth.token.get('email_verified', false) == true &&
-            request.auth.token.get('email', '') != '' &&
-            isActiveDeveloperWithPerm(/databases/$(database)/documents/platform_developers/$(request.auth.token.email), permKey)
-          )
-        )
-      );
-    }
-
-    // Authorized to review/manage Sponsored Ads (ad_requests & public_ads).
-    function isAuthorizedAdsDeveloper() {
-      return isAuthorizedDeveloperWithPerm('ads');
-    }
-
-    // Authorized to manage Public Shops Directory entries (public_shops).
-    function isAuthorizedShopsDeveloper() {
-      return isAuthorizedDeveloperWithPerm('shops');
-    }
-
-    // Authorized to view/manage Registered Customers directory (registered_customers).
-    function isAuthorizedCustomersDeveloper() {
-      return isAuthorizedDeveloperWithPerm('customers');
-    }
-
-    function isActiveOperationalDeveloper(devPath) {
-      return isActiveDeveloperDoc(devPath) &&
-             get(devPath).data.permissions is map &&
-             (
-               get(devPath).data.permissions.get('shops', false) == true ||
-               get(devPath).data.permissions.get('customers', false) == true ||
-               get(devPath).data.permissions.get('ads', false) == true
-             );
-    }
-
-    // Authorized active platform developer (Super Admin or active co-developer with operational permission).
-    function isAuthorizedDeveloper() {
-      return isSuperAdmin() || (
-        isAuthenticated() && (
-          isActiveOperationalDeveloper(/databases/$(database)/documents/platform_developers/$(request.auth.uid)) ||
-          (
-            request.auth.token.get('email_verified', false) == true &&
-            request.auth.token.get('email', '') != '' &&
-            isActiveOperationalDeveloper(/databases/$(database)/documents/platform_developers/$(request.auth.token.email))
-          )
-        )
-      );
+    // Safe single-segment Firestore document ID check (prevents '/' path traversal).
+    function isValidDocIdSegment(val, minLen, maxLen) {
+      return val is string &&
+             val.size() >= minLen &&
+             val.size() <= maxLen &&
+             val.matches('^[^/]+$');
     }
 
     // Verifies the parent shop exists and belongs to the authenticated user.
-    // Prevents both cross-tenant access and orphaned subcollection writes.
+    // Prevents cross-tenant access, path traversal, and orphaned subcollection writes.
     function isShopOwner(shopId) {
       return isAuthenticated() &&
-             shopId is string &&
-             shopId.size() > 0 &&
-             shopId.size() <= 128 &&
+             isValidDocIdSegment(shopId, 1, 128) &&
              exists(/databases/$(database)/documents/shops/$(shopId)) &&
-             get(/databases/$(database)/documents/shops/$(shopId)).data.ownerUid == request.auth.uid;
+             get(/databases/$(database)/documents/shops/$(shopId)).data.get('ownerUid', '') == request.auth.uid;
+    }
+
+    // Verifies the authenticated user owns shops/{shopId} AND that shop's canonical shopCode matches shopCode.
+    // Prevents hijacking another shop's public_storefronts/{shopCode}, public_store_orders, or public_shops/{shopCode}.
+    function ownsShopWithCode(shopId, shopCode) {
+      return isShopOwner(shopId) &&
+             isValidDocIdSegment(shopCode, 2, 40) &&
+             get(/databases/$(database)/documents/shops/$(shopId)).data.get('shopCode', '') == shopCode;
+    }
+
+    // Verifies the canonical /public_shops/{shopCode} lock exists and belongs to the authenticated user.
+    // Closes cross-tenant storefront hijacking so another shop cannot claim an unclaimed storefront or read orders.
+    function ownsPublicShop(shopCode) {
+      return isAuthenticated() &&
+             isValidDocIdSegment(shopCode, 2, 40) &&
+             exists(/databases/$(database)/documents/public_shops/$(shopCode)) &&
+             get(/databases/$(database)/documents/public_shops/$(shopCode)).data.get('ownerUid', '') == request.auth.uid;
     }
 
     // Verifies the public storefront exists and belongs to the authenticated user.
-    // Used to gate private access to public_store_orders by shopCode.
     function isStorefrontOwner(shopCode) {
       return isAuthenticated() &&
-             shopCode is string &&
-             shopCode.size() >= 2 &&
-             shopCode.size() <= 40 &&
+             isValidDocIdSegment(shopCode, 2, 40) &&
              exists(/databases/$(database)/documents/public_storefronts/$(shopCode)) &&
-             get(/databases/$(database)/documents/public_storefronts/$(shopCode)).data.ownerUid == request.auth.uid;
+             get(/databases/$(database)/documents/public_storefronts/$(shopCode)).data.get('ownerUid', '') == request.auth.uid;
     }
 
-    // Verifies a payment_receipts document matches the shop owner's requested paid plan & billing cycle.
-    function isMatchingShopPaymentReceipt(receipt, data) {
-      return receipt != null &&
-             receipt.ownerUid == request.auth.uid &&
-             receipt.planType == 'shop' &&
-             receipt.status == 'verified_paid' &&
-             receipt.planId == data.plan &&
-             receipt.billingCycle == data.billingCycle &&
-             receipt.amount is number &&
-             receipt.amount > 0;
-    }
-
-    // Enforces Requirement 1 ("no paid plan activation without verified payment") at the Firestore rules level.
-    // Supports both sequential writes (exists/get) and atomic WriteBatch/Transaction commits (existsAfter/getAfter).
-    function hasValidShopPaymentReceipt(data) {
-      return ('lastPaymentReceiptId' in data) &&
-             data.lastPaymentReceiptId is string &&
-             data.lastPaymentReceiptId.size() >= 4 &&
-             data.lastPaymentReceiptId.size() <= 128 &&
-             data.lastPaymentReceiptId.matches('^[^/]+$') &&
-             (
-               (
-                 exists(/databases/$(database)/documents/payment_receipts/$(data.lastPaymentReceiptId)) &&
-                 isMatchingShopPaymentReceipt(
-                   get(/databases/$(database)/documents/payment_receipts/$(data.lastPaymentReceiptId)).data,
-                   data
-                 )
-               ) ||
-               (
-                 existsAfter(/databases/$(database)/documents/payment_receipts/$(data.lastPaymentReceiptId)) &&
-                 isMatchingShopPaymentReceipt(
-                   getAfter(/databases/$(database)/documents/payment_receipts/$(data.lastPaymentReceiptId)).data,
-                   data
-                 )
-               )
-             );
+    // Verifies the authenticated user owns the shop associated with public_tracking/{ticketNo}.
+    function isTrackingTicketShopOwner(ticketNo) {
+      return isAuthenticated() &&
+             isValidDocIdSegment(ticketNo, 1, 40) &&
+             exists(/databases/$(database)/documents/public_tracking/$(ticketNo)) &&
+             isShopOwner(get(/databases/$(database)/documents/public_tracking/$(ticketNo)).data.get('shopId', ''));
     }
 
     // ===============================================================
-    // Generic Schema & Type Validation Helpers
+    // Generic Schema, Type, Range & Format Helpers
     // ===============================================================
 
     function hasRequiredFields(data, fields) {
@@ -581,11 +411,38 @@ service cloud.firestore {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isStrMax(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isOptStrMax(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
     function isValidEmail(email) {
       return email is string &&
              email.size() >= 5 &&
              email.size() <= 120 &&
              email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidOptionalEmail(data, field, maxLen) {
+      return !(field in data) ||
+             data[field] == '' ||
+             (
+               data[field] is string &&
+               data[field].size() >= 5 &&
+               data[field].size() <= maxLen &&
+               data[field].matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$')
+             );
     }
 
     function isValidOptionalMediaUrl(data, field, maxLen) {
@@ -594,19 +451,8 @@ service cloud.firestore {
              (
                data[field] is string &&
                data[field].size() <= maxLen &&
-               (
-                 data[field].matches('^https://.*') ||
-                 data[field].matches('^http://.*')
-               )
+               data[field].matches('^https?://.*')
              );
-    }
-
-    function isValidString(val, minLen, maxLen) {
-      return val is string && val.size() >= minLen && val.size() <= maxLen;
-    }
-
-    function isValidOptionalString(data, field, minLen, maxLen) {
-      return !(field in data) || isValidString(data[field], minLen, maxLen);
     }
 
     function isValidNumber(val, minVal, maxVal) {
@@ -618,20 +464,15 @@ service cloud.firestore {
     }
 
     function isValidOptionalNumber(data, field, minVal, maxVal) {
-      return !(field in data) || isValidNumber(data[field], minVal, maxVal);
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
     }
 
     function isValidOptionalInt(data, field, minVal, maxVal) {
-      return !(field in data) || isValidInt(data[field], minVal, maxVal);
-    }
-
-    function isValidOptionalList(data, field, maxSize) {
-      return !(field in data) || (data[field] is list && data[field].size() <= maxSize);
+      return !(field in data) || (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
     }
 
     function isValidIsoDateString(val) {
       return val is string &&
-             val.size() >= 19 &&
              val.size() <= 35 &&
              val.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$');
     }
@@ -647,19 +488,23 @@ service cloud.firestore {
     }
 
     function isValidNullableTimestampOrIso(val) {
-      return val == null || isValidTimestampOrIso(val);
+      return val == null || val is timestamp || isValidIsoDateString(val);
     }
 
     function isValidOptionalNullableDate(data, field) {
-      return !(field in data) || isValidNullableTimestampOrIso(data[field]);
+      return !(field in data) || data[field] == null || data[field] is timestamp || isValidIsoDateString(data[field]);
     }
 
     function isValidOptionalDueDate(data, field) {
       return !(field in data) ||
              data[field] == null ||
              data[field] == '' ||
-             isValidShortDateString(data[field]) ||
-             isValidTimestampOrIso(data[field]);
+             data[field] is timestamp ||
+             (
+               data[field] is string &&
+               data[field].size() <= 35 &&
+               data[field].matches('^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2}))?$')
+             );
     }
 
     // Validates an optional canvas signature image data URL (bounded to 200KB, O(1) prefix check).
@@ -672,6 +517,127 @@ service cloud.firestore {
                val.size() <= 200000 &&
                val[0:11] == 'data:image/'
              );
+    }
+
+    // ===============================================================
+    // Exhaustive Bounded Array Element Validators (Minimal CEL Expressions)
+    // ===============================================================
+
+    // Exhaustively validates up to 9 pattern nodes (each in 0..9) in 3 expressions.
+    function isValidLockPattern(arr) {
+      return arr is list &&
+             arr.size() <= 9 &&
+             arr.hasOnly([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    }
+
+    function isValidPostCheckItems(arr, n) {
+      return n <= 15 &&
+             (n <= 0 || (arr[0] is string && arr[0].size() <= 60)) &&
+             (n <= 1 || (arr[1] is string && arr[1].size() <= 60)) &&
+             (n <= 2 || (arr[2] is string && arr[2].size() <= 60)) &&
+             (n <= 3 || (arr[3] is string && arr[3].size() <= 60)) &&
+             (n <= 4 || (arr[4] is string && arr[4].size() <= 60)) &&
+             (n <= 5 || (arr[5] is string && arr[5].size() <= 60)) &&
+             (n <= 6 || (arr[6] is string && arr[6].size() <= 60)) &&
+             (n <= 7 || (arr[7] is string && arr[7].size() <= 60)) &&
+             (n <= 8 || (arr[8] is string && arr[8].size() <= 60)) &&
+             (n <= 9 || (arr[9] is string && arr[9].size() <= 60)) &&
+             (n <= 10 || (arr[10] is string && arr[10].size() <= 60)) &&
+             (n <= 11 || (arr[11] is string && arr[11].size() <= 60)) &&
+             (n <= 12 || (arr[12] is string && arr[12].size() <= 60)) &&
+             (n <= 13 || (arr[13] is string && arr[13].size() <= 60)) &&
+             (n <= 14 || (arr[14] is string && arr[14].size() <= 60));
+    }
+
+    // Exhaustively validates up to 15 post-check strings (0..60 chars each).
+    function isValidPostChecks(arr) {
+      return arr is list && isValidPostCheckItems(arr, arr.size());
+    }
+
+    function isValidChecklistItems(arr, n) {
+      return n <= 20 &&
+             (n <= 0 || (arr[0] is string && arr[0].size() <= 80)) &&
+             (n <= 1 || (arr[1] is string && arr[1].size() <= 80)) &&
+             (n <= 2 || (arr[2] is string && arr[2].size() <= 80)) &&
+             (n <= 3 || (arr[3] is string && arr[3].size() <= 80)) &&
+             (n <= 4 || (arr[4] is string && arr[4].size() <= 80)) &&
+             (n <= 5 || (arr[5] is string && arr[5].size() <= 80)) &&
+             (n <= 6 || (arr[6] is string && arr[6].size() <= 80)) &&
+             (n <= 7 || (arr[7] is string && arr[7].size() <= 80)) &&
+             (n <= 8 || (arr[8] is string && arr[8].size() <= 80)) &&
+             (n <= 9 || (arr[9] is string && arr[9].size() <= 80)) &&
+             (n <= 10 || (arr[10] is string && arr[10].size() <= 80)) &&
+             (n <= 11 || (arr[11] is string && arr[11].size() <= 80)) &&
+             (n <= 12 || (arr[12] is string && arr[12].size() <= 80)) &&
+             (n <= 13 || (arr[13] is string && arr[13].size() <= 80)) &&
+             (n <= 14 || (arr[14] is string && arr[14].size() <= 80)) &&
+             (n <= 15 || (arr[15] is string && arr[15].size() <= 80)) &&
+             (n <= 16 || (arr[16] is string && arr[16].size() <= 80)) &&
+             (n <= 17 || (arr[17] is string && arr[17].size() <= 80)) &&
+             (n <= 18 || (arr[18] is string && arr[18].size() <= 80)) &&
+             (n <= 19 || (arr[19] is string && arr[19].size() <= 80));
+    }
+
+    // Exhaustively validates up to 20 checklist strings (0..80 chars each).
+    function isValidChecklist(arr) {
+      return arr is list && isValidChecklistItems(arr, arr.size());
+    }
+
+    // Minimal-expression history entry validator (10 checks): exact keys {status, at, note}.
+    function isValidHistoryEntry(e) {
+      return e is map &&
+             e.size() == 3 &&
+             e.keys().hasOnly(['status', 'at', 'note']) &&
+             e.status is string && e.status != '' && e.status.size() <= 40 &&
+             e.at is string && e.at.size() <= 40 &&
+             e.note is string && e.note.size() <= 200;
+    }
+
+    function isValidTicketHistoryItems(arr, n) {
+      return n <= 15 &&
+             (n <= 0 || isValidHistoryEntry(arr[0])) &&
+             (n <= 1 || isValidHistoryEntry(arr[1])) &&
+             (n <= 2 || isValidHistoryEntry(arr[2])) &&
+             (n <= 3 || isValidHistoryEntry(arr[3])) &&
+             (n <= 4 || isValidHistoryEntry(arr[4])) &&
+             (n <= 5 || isValidHistoryEntry(arr[5])) &&
+             (n <= 6 || isValidHistoryEntry(arr[6])) &&
+             (n <= 7 || isValidHistoryEntry(arr[7])) &&
+             (n <= 8 || isValidHistoryEntry(arr[8])) &&
+             (n <= 9 || isValidHistoryEntry(arr[9])) &&
+             (n <= 10 || isValidHistoryEntry(arr[10])) &&
+             (n <= 11 || isValidHistoryEntry(arr[11])) &&
+             (n <= 12 || isValidHistoryEntry(arr[12])) &&
+             (n <= 13 || isValidHistoryEntry(arr[13])) &&
+             (n <= 14 || isValidHistoryEntry(arr[14]));
+    }
+
+    // Exhaustively validates up to 15 ticket history entries.
+    function isValidTicketHistory(arr) {
+      return arr is list && isValidTicketHistoryItems(arr, arr.size());
+    }
+
+    function isValidHandoverPhoto(p) {
+      return p is string &&
+             p.size() <= 200000 &&
+             (
+               p == '' ||
+               p.matches('^https?://.*') ||
+               (p.size() >= 22 && p[0:11] == 'data:image/')
+             );
+    }
+
+    function isValidHandoverPhotoItems(arr, n) {
+      return n <= 5 &&
+             (n <= 0 || isValidHandoverPhoto(arr[0])) &&
+             (n <= 1 || isValidHandoverPhoto(arr[1])) &&
+             (n <= 2 || isValidHandoverPhoto(arr[2])) &&
+             (n <= 3 || isValidHandoverPhoto(arr[3])) &&
+             (n <= 4 || isValidHandoverPhoto(arr[4]));
+    }
+
+    function isValidHandoverPhotos(arr) {
+      return arr is list && isValidHandoverPhotoItems(arr, arr.size());
     }
 
     // ===============================================================
@@ -701,7 +667,7 @@ service cloud.firestore {
         approval.decision in ['approved', 'rejected'] &&
         isValidTimestampOrIso(approval.at) &&
         isValidNumber(approval.amount, 0, 10000000) &&
-        (!('note' in approval) || isValidString(approval.note, 0, 200))
+        (!('note' in approval) || isStrMax(approval.note, 200))
       );
     }
 
@@ -712,12 +678,8 @@ service cloud.firestore {
         conf.keys().hasAll(['status', 'at']) &&
         conf.status in ['confirmed_by_customer', 'auto_confirmed_24h', 'disputed'] &&
         isValidTimestampOrIso(conf.at) &&
-        (!('note' in conf) || isValidString(conf.note, 0, 300))
+        (!('note' in conf) || isStrMax(conf.note, 300))
       );
-    }
-
-    function isValidPreCheckVal(items, key) {
-      return !(key in items) || items[key] in ['ok', 'fault', 'untested'];
     }
 
     function isValidPreCheck(pc) {
@@ -729,7 +691,6 @@ service cloud.firestore {
           !('items' in pc) ||
           (
             pc.items is map &&
-            pc.items.size() <= 10 &&
             pc.items.keys().hasOnly([
               'screen',
               'camera',
@@ -742,22 +703,13 @@ service cloud.firestore {
               'body',
               'liquid'
             ]) &&
-            isValidPreCheckVal(pc.items, 'screen') &&
-            isValidPreCheckVal(pc.items, 'camera') &&
-            isValidPreCheckVal(pc.items, 'audio') &&
-            isValidPreCheckVal(pc.items, 'charging') &&
-            isValidPreCheckVal(pc.items, 'biometric') &&
-            isValidPreCheckVal(pc.items, 'battery') &&
-            isValidPreCheckVal(pc.items, 'network') &&
-            isValidPreCheckVal(pc.items, 'buttons') &&
-            isValidPreCheckVal(pc.items, 'body') &&
-            isValidPreCheckVal(pc.items, 'liquid')
+            pc.items.values().hasOnly(['ok', 'fault', 'untested'])
           )
         )
       );
     }
 
-    // Public-safe handover summary ONLY (strictly NO signature, photos, receiverName, receiverId, deliveredBy).
+    // Public-safe handover summary ONLY (NO signature, photos, receiverName, receiverId, deliveredBy).
     function isValidPublicHandover(h) {
       return h == null || (
         h is map &&
@@ -765,9 +717,7 @@ service cloud.firestore {
         h.keys().hasAll(['pinVerified', 'delegated', 'postChecks', 'hasSignature', 'at']) &&
         h.pinVerified is bool &&
         h.delegated is bool &&
-        h.postChecks is list &&
-        h.postChecks.size() <= 15 &&
-        (h.postChecks.size() == 0 || isValidString(h.postChecks[0], 1, 60)) &&
+        isValidPostChecks(h.postChecks) &&
         h.hasSignature is bool &&
         isValidNullableTimestampOrIso(h.at)
       );
@@ -791,14 +741,12 @@ service cloud.firestore {
         h.keys().hasAll(['pinVerified', 'delegated', 'postChecks', 'at']) &&
         h.pinVerified is bool &&
         h.delegated is bool &&
-        (!('receiverName' in h) || isValidString(h.receiverName, 0, 120)) &&
-        (!('receiverId' in h) || isValidString(h.receiverId, 0, 60)) &&
-        h.postChecks is list &&
-        h.postChecks.size() <= 15 &&
-        (h.postChecks.size() == 0 || isValidString(h.postChecks[0], 1, 60)) &&
-        (!('photos' in h) || (h.photos is list && h.photos.size() <= 5)) &&
+        (!('receiverName' in h) || isStrMax(h.receiverName, 120)) &&
+        (!('receiverId' in h) || isStrMax(h.receiverId, 60)) &&
+        isValidPostChecks(h.postChecks) &&
+        (!('photos' in h) || isValidHandoverPhotos(h.photos)) &&
         (!('signature' in h) || isValidSignatureString(h.signature)) &&
-        (!('deliveredBy' in h) || isValidString(h.deliveredBy, 0, 100)) &&
+        (!('deliveredBy' in h) || isStrMax(h.deliveredBy, 100)) &&
         isValidNullableTimestampOrIso(h.at)
       );
     }
@@ -810,7 +758,7 @@ service cloud.firestore {
         r.keys().hasAll(['stars', 'pct', 'at']) &&
         isValidInt(r.stars, 1, 5) &&
         isValidNumber(r.pct, 0, 100) &&
-        (!('note' in r) || isValidString(r.note, 0, 400)) &&
+        (!('note' in r) || isStrMax(r.note, 400)) &&
         isValidTimestampOrIso(r.at)
       );
     }
@@ -819,6 +767,7 @@ service cloud.firestore {
     function isValidShop(data) {
       return hasOnlyAllowedFields(data, [
                'ownerUid',
+               'shopCode',
                'shopName',
                'phone',
                'address',
@@ -826,6 +775,7 @@ service cloud.firestore {
                'currency',
                'countryIso',
                'plan',
+               'requestedPlan',
                'billingCycle',
                'subscriptionStatus',
                'trialUsed',
@@ -840,6 +790,7 @@ service cloud.firestore {
              ]) &&
              hasRequiredFields(data, [
                'ownerUid',
+               'shopCode',
                'shopName',
                'phone',
                'address',
@@ -850,9 +801,11 @@ service cloud.firestore {
                'subscriptionStatus',
                'trialUsed',
                'ticketsCount',
+               'createdAt',
                'updatedAt'
              ]) &&
              isValidString(data.ownerUid, 1, 128) &&
+             isValidDocIdSegment(data.shopCode, 2, 40) &&
              isValidString(data.shopName, 0, 120) &&
              isValidString(data.phone, 0, 32) &&
              isValidString(data.address, 0, 250) &&
@@ -860,6 +813,7 @@ service cloud.firestore {
              isValidString(data.currency, 1, 16) &&
              isValidString(data.countryIso, 2, 8) &&
              data.plan in ['free', 'shop', 'center'] &&
+             (!('requestedPlan' in data) || data.requestedPlan in ['free', 'shop', 'center']) &&
              data.billingCycle in ['monthly', 'yearly'] &&
              data.subscriptionStatus in ['free', 'trial', 'active', 'expired', 'suspended'] &&
              data.trialUsed is bool &&
@@ -873,104 +827,33 @@ service cloud.firestore {
              isValidInt(data.ticketsCount, 0, 10000000) &&
              isValidOptionalString(data, 'ownerName', 0, 100) &&
              isValidOptionalString(data, 'city', 0, 100) &&
-             (!('createdAt' in data) || isValidTimestampOrIso(data.createdAt)) &&
+             isValidTimestampOrIso(data.createdAt) &&
              isValidTimestampOrIso(data.updatedAt);
     }
 
-    // Prevents shop owners from self-activating paid plans on shop creation without a verified payment receipt.
-    function isValidOwnerShopCreate(data) {
-      return data.ownerUid == request.auth.uid &&
-             (
-               // Standard free tier onboarding
-               (
-                 data.get('paidEndsAt', null) == null &&
-                 data.subscriptionStatus == 'free' &&
-                 data.plan == 'free' &&
-                 data.trialUsed == false &&
-                 data.get('trialEndsAt', null) == null
-               ) ||
-               // One-time initial trial onboarding
-               (
-                 data.get('paidEndsAt', null) == null &&
-                 data.subscriptionStatus == 'trial' &&
-                 data.plan in ['shop', 'center'] &&
-                 data.trialUsed == true &&
-                 data.get('trialEndsAt', null) != null
-               ) ||
-               // Automated paid plan onboarding backed by a verified payment_receipts ledger entry
-               (
-                 data.subscriptionStatus == 'active' &&
-                 data.plan in ['shop', 'center'] &&
-                 data.billingCycle in ['monthly', 'yearly'] &&
-                 data.get('paidEndsAt', null) != null &&
-                 hasValidShopPaymentReceipt(data)
-               )
-             );
+    // Non-admin shop onboarding: strictly free tier on the user's single canonical shop_<uid> document.
+    function isValidOwnerShopCreate(data, shopId) {
+      return shopId == ('shop_' + request.auth.uid) &&
+             data.ownerUid == request.auth.uid &&
+             data.plan == 'free' &&
+             data.subscriptionStatus == 'free' &&
+             data.trialUsed == false &&
+             data.get('trialEndsAt', null) == null &&
+             data.get('paidEndsAt', null) == null;
     }
 
-    // Prevents shop owners from escalating subscriptionStatus to 'active' without a verified payment receipt,
-    // extending trial/paid dates unverified, resetting trialUsed, or unsuspending themselves.
+    // Non-admin shop updates: subscription & identity fields strictly immutable; owner may update profile, counts, requestedPlan & lastPaymentReceiptId.
     function isValidOwnerShopUpdate() {
-      let prev = resource.data;
-      let next = request.resource.data;
-      return next.ownerUid == prev.ownerUid &&
-             (!('createdAt' in prev) || next.get('createdAt', null) == prev.createdAt) &&
-             (
-               // Case A: Profile / ticketsCount update only (all subscription fields unchanged)
-               (
-                 next.plan == prev.plan &&
-                 next.billingCycle == prev.billingCycle &&
-                 next.subscriptionStatus == prev.subscriptionStatus &&
-                 next.trialUsed == prev.trialUsed &&
-                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null) &&
-                 next.get('paidEndsAt', null) == prev.get('paidEndsAt', null) &&
-                 next.get('lastPaymentReceiptId', null) == prev.get('lastPaymentReceiptId', null)
-               ) ||
-               // Case B: One-time trial activation (only when trialUsed was false and status was 'free')
-               (
-                 prev.trialUsed == false &&
-                 prev.subscriptionStatus == 'free' &&
-                 next.subscriptionStatus == 'trial' &&
-                 next.trialUsed == true &&
-                 next.plan in ['shop', 'center'] &&
-                 next.get('trialEndsAt', null) != null &&
-                 next.get('paidEndsAt', null) == prev.get('paidEndsAt', null) &&
-                 next.get('lastPaymentReceiptId', null) == prev.get('lastPaymentReceiptId', null)
-               ) ||
-               // Case C: Downgrade / remain on free plan (never allowed if suspended)
-               (
-                 prev.subscriptionStatus != 'suspended' &&
-                 next.subscriptionStatus == 'free' &&
-                 next.plan == 'free' &&
-                 next.trialUsed == prev.trialUsed &&
-                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null) &&
-                 next.get('paidEndsAt', null) == prev.get('paidEndsAt', null) &&
-                 next.get('lastPaymentReceiptId', null) == prev.get('lastPaymentReceiptId', null)
-               ) ||
-               // Case D: Transition own trial to expired (never allowed if suspended)
-               (
-                 prev.subscriptionStatus == 'trial' &&
-                 next.subscriptionStatus == 'expired' &&
-                 next.trialUsed == true &&
-                 next.plan == prev.plan &&
-                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null) &&
-                 next.get('paidEndsAt', null) == prev.get('paidEndsAt', null) &&
-                 next.get('lastPaymentReceiptId', null) == prev.get('lastPaymentReceiptId', null)
-               ) ||
-               // Case E: Verified Paid Plan activation / upgrade / renewal (never allowed if suspended)
-               // Requires lastPaymentReceiptId referencing an existing verified_paid shop receipt owned by request.auth.uid
-               // with matching planId & billingCycle.
-               (
-                 prev.subscriptionStatus != 'suspended' &&
-                 next.subscriptionStatus == 'active' &&
-                 next.plan in ['shop', 'center'] &&
-                 next.billingCycle in ['monthly', 'yearly'] &&
-                 next.get('paidEndsAt', null) != null &&
-                 next.trialUsed == prev.trialUsed &&
-                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null) &&
-                 hasValidShopPaymentReceipt(next)
-               )
-             );
+      return areImmutableFieldsUnchanged([
+        'ownerUid',
+        'shopCode',
+        'plan',
+        'subscriptionStatus',
+        'trialUsed',
+        'trialEndsAt',
+        'paidEndsAt',
+        'createdAt'
+      ]);
     }
 
     // ---- 2. Private Ticket Validator ----
@@ -1035,31 +918,31 @@ service cloud.firestore {
              ]) &&
              (!('id' in data) || (data.id is string && data.id == ticketId)) &&
              isValidString(data.ticketNo, 1, 40) &&
-             isValidOptionalString(data, 'pickupPin', 0, 16) &&
-             isValidString(data.customerName, 0, 120) &&
-             isValidString(data.customerPhone, 0, 40) &&
+             isOptStrMax(data, 'pickupPin', 16) &&
+             isStrMax(data.customerName, 120) &&
+             isStrMax(data.customerPhone, 40) &&
              data.deviceType in ['mobile', 'laptop', 'tablet', 'watch', 'other'] &&
-             isValidString(data.brandModel, 0, 120) &&
-             isValidOptionalString(data, 'color', 0, 60) &&
-             isValidOptionalString(data, 'serial', 0, 80) &&
+             isStrMax(data.brandModel, 120) &&
+             isOptStrMax(data, 'color', 60) &&
+             isOptStrMax(data, 'serial', 80) &&
              (!('lockType' in data) || data.lockType in ['none', 'pin', 'pattern', 'password']) &&
-             isValidOptionalString(data, 'lockPin', 0, 64) &&
-             isValidOptionalList(data, 'lockPattern', 9) &&
-             isValidOptionalList(data, 'checklist', 30) &&
+             isOptStrMax(data, 'lockPin', 64) &&
+             (!('lockPattern' in data) || isValidLockPattern(data.lockPattern)) &&
+             (!('checklist' in data) || isValidChecklist(data.checklist)) &&
              (!('preCheck' in data) || isValidPreCheck(data.preCheck)) &&
              (!('dataBackupAck' in data) || data.dataBackupAck is bool) &&
              (!('intakeSignature' in data) || isValidSignatureString(data.intakeSignature)) &&
              isValidOptionalNullableDate(data, 'intakeSignedAt') &&
-             isValidOptionalString(data, 'receivedBy', 0, 100) &&
-             isValidString(data.issue, 0, 1000) &&
-             isValidOptionalString(data, 'notes', 0, 2000) &&
+             isOptStrMax(data, 'receivedBy', 100) &&
+             isStrMax(data.issue, 1000) &&
+             isOptStrMax(data, 'notes', 2000) &&
              isValidNumber(data.estimatedCost, 0, 10000000) &&
              isValidOptionalNumber(data, 'partsCost', 0, 10000000) &&
              isValidNumber(data.deposit, 0, 10000000) &&
              isValidOptionalNumber(data, 'warrantyDays', 0, 3650) &&
-             isValidOptionalString(data, 'technician', 0, 100) &&
-             isValidOptionalString(data, 'branchId', 0, 64) &&
-             isValidOptionalString(data, 'branchName', 0, 120) &&
+             isOptStrMax(data, 'technician', 100) &&
+             isOptStrMax(data, 'branchId', 64) &&
+             isOptStrMax(data, 'branchName', 120) &&
              isValidTicketStatus(data.status) &&
              isValidOptionalNumber(data, 'durationMinutes', 0, 525600) &&
              isValidOptionalNullableDate(data, 'readyAt') &&
@@ -1070,10 +953,10 @@ service cloud.firestore {
              (!('deliveryConfirmation' in data) || isValidDeliveryConfirmation(data.deliveryConfirmation)) &&
              (!('handover' in data) || isValidPrivateHandover(data.handover)) &&
              (!('customerRating' in data) || isValidCustomerRating(data.customerRating)) &&
-             isValidOptionalList(data, 'photos', 10) &&
+             (!('photos' in data) || (data.photos is list && data.photos.size() == 0)) &&
              isValidOptionalInt(data, 'photosCount', 0, 50) &&
              (!('customerApproval' in data) || isValidCustomerApproval(data.customerApproval)) &&
-             isValidOptionalList(data, 'history', 100) &&
+             (!('history' in data) || isValidTicketHistory(data.history)) &&
              isValidTimestampOrIso(data.createdAt) &&
              isValidTimestampOrIso(data.updatedAt);
     }
@@ -1090,14 +973,14 @@ service cloud.firestore {
                'createdAt',
                'updatedAt'
              ]) &&
-             hasRequiredFields(data, ['title', 'category', 'amount', 'date']) &&
+             hasRequiredFields(data, ['title', 'category', 'amount', 'date', 'createdAt']) &&
              (!('id' in data) || (data.id is string && data.id == expenseId)) &&
              isValidString(data.title, 1, 150) &&
              isValidString(data.category, 0, 80) &&
              isValidNumber(data.amount, 0, 10000000) &&
              (isValidShortDateString(data.date) || isValidTimestampOrIso(data.date)) &&
              isValidOptionalString(data, 'notes', 0, 500) &&
-             (!('createdAt' in data) || isValidTimestampOrIso(data.createdAt)) &&
+             isValidTimestampOrIso(data.createdAt) &&
              (!('updatedAt' in data) || isValidTimestampOrIso(data.updatedAt));
     }
 
@@ -1115,7 +998,7 @@ service cloud.firestore {
                'createdAt',
                'updatedAt'
              ]) &&
-             hasRequiredFields(data, ['name', 'qty', 'minQty', 'buyPrice', 'sellPrice']) &&
+             hasRequiredFields(data, ['name', 'qty', 'minQty', 'buyPrice', 'sellPrice', 'createdAt']) &&
              (!('id' in data) || (data.id is string && data.id == itemId)) &&
              isValidString(data.name, 1, 150) &&
              isValidOptionalString(data, 'sku', 0, 60) &&
@@ -1124,7 +1007,7 @@ service cloud.firestore {
              isValidNumber(data.buyPrice, 0, 10000000) &&
              isValidNumber(data.sellPrice, 0, 10000000) &&
              isValidOptionalString(data, 'notes', 0, 500) &&
-             (!('createdAt' in data) || isValidTimestampOrIso(data.createdAt)) &&
+             isValidTimestampOrIso(data.createdAt) &&
              (!('updatedAt' in data) || isValidTimestampOrIso(data.updatedAt));
     }
 
@@ -1179,9 +1062,9 @@ service cloud.firestore {
                'createdAt',
                'updatedAt'
              ]) &&
-             isValidString(data.shopId, 1, 128) &&
+             isValidDocIdSegment(data.shopId, 1, 128) &&
              isValidString(data.ticketId, 1, 128) &&
-             isValidString(data.ticketNo, 1, 40) &&
+             isValidDocIdSegment(data.ticketNo, 1, 40) &&
              data.ticketNo == ticketCode &&
              isValidOptionalString(data, 'customerName', 0, 120) &&
              isValidString(data.shopName, 0, 120) &&
@@ -1211,69 +1094,86 @@ service cloud.firestore {
              isValidTimestampOrIso(data.updatedAt);
     }
 
-    // Strict public customer approval transition:
-    // Allowed ONLY while ticket is 'awaiting_approval', ONLY modifying the 4 approval fields,
-    // and enforcing consistency between status, decision, readyAt, and quoted estimatedCost.
-    function isValidPublicCustomerApprovalUpdate() {
-      let prev = resource.data;
-      let next = request.resource.data;
-      return prev.status == 'awaiting_approval' &&
-             next.diff(prev).affectedKeys().hasOnly([
-               'status',
-               'customerApproval',
-               'readyAt',
-               'updatedAt'
+    // ---- 6. Append-Only Public Tracking Actions Validator ----
+    function isValidPublicTrackingAction(data) {
+      return hasOnlyAllowedFields(data, [
+               'ownerUid',
+               'ticketNo',
+               'actionType',
+               'decision',
+               'amount',
+               'durationMinutes',
+               'note',
+               'createdAt'
              ]) &&
-             next.customerApproval != null &&
-             next.customerApproval.amount == prev.estimatedCost &&
+             hasRequiredFields(data, [
+               'ownerUid',
+               'ticketNo',
+               'actionType',
+               'decision',
+               'amount',
+               'durationMinutes',
+               'note',
+               'createdAt'
+             ]) &&
+             isValidString(data.ownerUid, 1, 128) &&
+             isValidDocIdSegment(data.ticketNo, 1, 40) &&
+             isValidNumber(data.amount, 0, 10000000) &&
+             isValidNumber(data.durationMinutes, 0, 525600) &&
+             isValidString(data.note, 0, 300) &&
+             isValidTimestampOrIso(data.createdAt) &&
              (
                (
-                 next.status == 'repairing' &&
-                 next.customerApproval.decision == 'approved' &&
-                 next.readyAt != null
+                 data.actionType == 'approval' &&
+                 data.decision in ['approved', 'rejected'] &&
+                 data.durationMinutes >= 15 &&
+                 data.note.size() <= 200
                ) ||
                (
-                 next.status == 'rejected' &&
-                 next.customerApproval.decision == 'rejected' &&
-                 next.readyAt == null
+                 data.actionType == 'delivery' &&
+                 data.decision in ['confirmed_by_customer', 'disputed'] &&
+                 data.amount == 0 &&
+                 data.durationMinutes == 0
                )
              );
     }
 
-    // Strict public customer delivery confirmation/dispute transition:
-    // Allowed ONLY while ticket is 'delivery_pending', ONLY modifying the 4 delivery
-    // response fields, and enforcing consistency between status, deliveryConfirmation.status,
-    // and deliveredAt (cannot tamper with cost, deposit, identity, or branch fields).
-    function isValidPublicDeliveryResponseUpdate() {
-      let prev = resource.data;
-      let next = request.resource.data;
-      return prev.status == 'delivery_pending' &&
-             next.diff(prev).affectedKeys().hasOnly([
-               'status',
-               'deliveredAt',
-               'deliveryConfirmation',
+    // ---- 7. Public Storefront Metadata & Product Subcollection Validators ----
+    // Parent document is strictly metadata-only (NO embedded products array).
+    function isValidPublicStorefront(data, shopCode) {
+      return hasOnlyAllowedFields(data, [
+               'ownerUid',
+               'shopId',
+               'shopCode',
+               'shopName',
+               'currency',
+               'createdAt',
                'updatedAt'
              ]) &&
-             next.get('deliveryConfirmation', null) != null &&
-             (
-               (
-                 next.status == 'delivered' &&
-                 next.deliveryConfirmation.status == 'confirmed_by_customer' &&
-                 next.get('deliveredAt', null) != null
-               ) ||
-               (
-                 next.status == 'delivery_disputed' &&
-                 next.deliveryConfirmation.status == 'disputed' &&
-                 next.get('deliveredAt', null) == null
-               )
-             );
+             hasRequiredFields(data, [
+               'ownerUid',
+               'shopId',
+               'shopCode',
+               'shopName',
+               'currency',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             isValidString(data.ownerUid, 1, 128) &&
+             isValidDocIdSegment(data.shopId, 1, 128) &&
+             isValidDocIdSegment(data.shopCode, 2, 40) &&
+             data.shopCode == shopCode &&
+             isValidString(data.shopName, 0, 120) &&
+             isValidString(data.currency, 1, 16) &&
+             isValidTimestampOrIso(data.createdAt) &&
+             isValidTimestampOrIso(data.updatedAt);
     }
 
-    // ---- 6. Public Storefront Validator ----
-    // Strictly allows ONLY public-safe storefront metadata & For-Sale product summaries (NO buyPrice).
-    function isValidStorefrontProduct(item) {
-      return item is map &&
-             item.keys().hasOnly([
+    // Individual product doc in public_storefronts/{shopCode}/products/{productId}.
+    // Strictly forbids buyPrice; validates every field and bounds.
+    function isValidStorefrontProduct(data, productId) {
+      return !('buyPrice' in data) &&
+             hasOnlyAllowedFields(data, [
                'id',
                'name',
                'category',
@@ -1282,60 +1182,37 @@ service cloud.firestore {
                'qty',
                'warranty',
                'description',
-               'forSale'
-             ]) &&
-             item.keys().hasAll(['id', 'name', 'sellPrice', 'qty', 'forSale']) &&
-             isValidString(item.id, 0, 80) &&
-             isValidString(item.name, 0, 140) &&
-             (!('category' in item) || isValidString(item.category, 0, 60)) &&
-             (!('condition' in item) || isValidString(item.condition, 0, 50)) &&
-             isValidNumber(item.sellPrice, 0, 10000000) &&
-             isValidNumber(item.qty, 0, 1000000) &&
-             (!('warranty' in item) || isValidString(item.warranty, 0, 80)) &&
-             (!('description' in item) || isValidString(item.description, 0, 260)) &&
-             item.forSale == true;
-    }
-
-    function isValidPublicStorefront(data, shopCode) {
-      return hasOnlyAllowedFields(data, [
-               'ownerUid',
-               'shopId',
-               'shopCode',
-               'shopName',
-               'currency',
-               'products',
+               'forSale',
+               'createdAt',
                'updatedAt'
              ]) &&
              hasRequiredFields(data, [
-               'ownerUid',
-               'shopId',
-               'shopCode',
-               'shopName',
-               'currency',
-               'products',
+               'id',
+               'name',
+               'sellPrice',
+               'qty',
+               'forSale',
+               'createdAt',
                'updatedAt'
              ]) &&
-             isValidString(data.ownerUid, 1, 128) &&
-             isValidString(data.shopId, 1, 128) &&
-             isValidString(data.shopCode, 2, 40) &&
-             data.shopCode == shopCode &&
-             isValidString(data.shopName, 0, 120) &&
-             isValidString(data.currency, 1, 16) &&
-             data.products is list &&
-             data.products.size() <= 120 &&
-             (
-               data.products.size() == 0 ||
-               (
-                 isValidStorefrontProduct(data.products[0]) &&
-                 isValidStorefrontProduct(data.products[data.products.size() - 1])
-               )
-             ) &&
+             isValidString(data.id, 1, 80) &&
+             data.id == productId &&
+             isValidString(data.name, 1, 140) &&
+             isValidOptionalString(data, 'category', 0, 60) &&
+             isValidOptionalString(data, 'condition', 0, 50) &&
+             isValidNumber(data.sellPrice, 0, 10000000) &&
+             isValidInt(data.qty, 0, 1000000) &&
+             isValidOptionalString(data, 'warranty', 0, 80) &&
+             isValidOptionalString(data, 'description', 0, 260) &&
+             data.forSale == true &&
+             isValidTimestampOrIso(data.createdAt) &&
              isValidTimestampOrIso(data.updatedAt);
     }
 
-    // ---- 7. Public Store Order Validator ----
-    function isValidPublicStoreOrder(data) {
+    // ---- 8. Public Store Order Validator ----
+    function isValidStoreOrder(data) {
       return hasOnlyAllowedFields(data, [
+               'ownerUid',
                'shopCode',
                'productId',
                'productName',
@@ -1347,9 +1224,12 @@ service cloud.firestore {
                'deliveryMethod',
                'note',
                'status',
-               'at'
+               'at',
+               'createdAt',
+               'updatedAt'
              ]) &&
              hasRequiredFields(data, [
+               'ownerUid',
                'shopCode',
                'productId',
                'productName',
@@ -1361,9 +1241,10 @@ service cloud.firestore {
                'deliveryMethod',
                'note',
                'status',
-               'at'
+               'createdAt'
              ]) &&
-             isValidString(data.shopCode, 2, 40) &&
+             isValidString(data.ownerUid, 1, 128) &&
+             isValidDocIdSegment(data.shopCode, 2, 40) &&
              isValidString(data.productId, 1, 80) &&
              isValidString(data.productName, 1, 140) &&
              isValidInt(data.qty, 1, 99) &&
@@ -1374,21 +1255,29 @@ service cloud.firestore {
              isValidString(data.deliveryMethod, 1, 60) &&
              isValidString(data.note, 0, 300) &&
              data.status in ['pending', 'confirmed', 'completed', 'cancelled'] &&
-             isValidTimestampOrIso(data.at);
+             (!('at' in data) || isValidTimestampOrIso(data.at)) &&
+             isValidTimestampOrIso(data.createdAt) &&
+             (!('updatedAt' in data) || isValidTimestampOrIso(data.updatedAt));
     }
 
     function isValidStoreOrderStatusTransition() {
-      let prev = resource.data.status;
-      let next = request.resource.data.status;
+      let prev = resource.data.get('status', '');
+      let next = request.resource.data.get('status', '');
       return next == prev ||
              (prev == 'pending' && next in ['confirmed', 'completed', 'cancelled']) ||
              (prev == 'confirmed' && next in ['completed', 'cancelled']);
     }
 
-    // ---- 8. Sponsored Ad Request Validator ----
+    function isValidStoreOrderStatusUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+             isValidStoreOrderStatusTransition();
+    }
+
+    // ---- 9. Sponsored Ad Request Validator ----
     function isValidAdRequest(data, adId) {
       return hasOnlyAllowedFields(data, [
                'id',
+               'ownerUid',
                'adCode',
                'packageId',
                'billingCycle',
@@ -1424,6 +1313,7 @@ service cloud.firestore {
                'updatedAt'
              ]) &&
              hasRequiredFields(data, [
+               'ownerUid',
                'adCode',
                'packageId',
                'durationDays',
@@ -1441,6 +1331,7 @@ service cloud.firestore {
                'updatedAt'
              ]) &&
              (!('id' in data) || (data.id is string && data.id == adId)) &&
+             isValidString(data.ownerUid, 1, 128) &&
              isValidString(data.adCode, 2, 24) &&
              isValidString(data.packageId, 2, 32) &&
              (!('billingCycle' in data) || data.billingCycle in ['monthly', 'yearly']) &&
@@ -1452,7 +1343,7 @@ service cloud.firestore {
              isValidOptionalString(data, 'countryIso', 2, 10) &&
              isValidString(data.advertiserName, 1, 80) &&
              isValidString(data.advertiserPhone, 1, 32) &&
-             isValidOptionalString(data, 'advertiserEmail', 0, 100) &&
+             isValidOptionalEmail(data, 'advertiserEmail', 100) &&
              isValidString(data.title, 1, 80) &&
              isValidString(data.description, 1, 200) &&
              (!('mediaType' in data) || data.mediaType in ['image', 'video']) &&
@@ -1466,7 +1357,7 @@ service cloud.firestore {
              isValidOptionalString(data, 'paymentMethod', 0, 80) &&
              isValidString(data.paymentRef, 1, 80) &&
              isValidOptionalString(data, 'paymentReceiptCode', 0, 32) &&
-             data.status in ['pending', 'approved', 'rejected', 'paused', 'expired'] &&
+             data.status in ['pending_review', 'approved', 'rejected', 'paused', 'expired'] &&
              isValidOptionalString(data, 'reviewNote', 0, 300) &&
              isValidOptionalString(data, 'reviewedBy', 0, 80) &&
              isValidOptionalNullableDate(data, 'reviewedAt') &&
@@ -1476,7 +1367,7 @@ service cloud.firestore {
              isValidTimestampOrIso(data.updatedAt);
     }
 
-    // ---- 9. Public Sponsored Ad Validator ----
+    // ---- 10. Public Sponsored Ad Validator ----
     // Strictly forbids private advertiser PII & payment references.
     function isValidPublicAd(data, adId) {
       return hasOnlyAllowedFields(data, [
@@ -1543,7 +1434,7 @@ service cloud.firestore {
              isValidTimestampOrIso(data.updatedAt);
     }
 
-    // ---- 10. Platform Developer (5-Slot RBAC) Validator ----
+    // ---- 11. Platform Developer Validator (Primary Developer Managed Only) ----
     function isValidDeveloperPermissions(perms, isPrimary) {
       return perms is map &&
              perms.keys().hasOnly(['shops', 'customers', 'ads', 'permissions']) &&
@@ -1555,8 +1446,24 @@ service cloud.firestore {
              (isPrimary == true || perms.permissions == false);
     }
 
+    // Called ONLY after required fields & types are validated (no eager-let trap).
+    function isValidDeveloperSlot(data, devId) {
+      return (
+        devId == 'dev_primary_1' &&
+        data.email == 'mahelm311@gmail.com' &&
+        data.slot == 1 &&
+        data.isPrimary == true &&
+        data.active == true
+      ) || (
+        devId != 'dev_primary_1' &&
+        data.email != 'mahelm311@gmail.com' &&
+        data.slot >= 2 &&
+        data.slot <= 5 &&
+        data.isPrimary == false
+      );
+    }
+
     function isValidPlatformDeveloper(data, devId) {
-      let isPrimarySlot = devId == 'dev_primary_1' || data.email == 'mahelm311@gmail.com';
       return hasOnlyAllowedFields(data, [
                'id',
                'uid',
@@ -1588,22 +1495,7 @@ service cloud.firestore {
              isValidEmail(data.email) &&
              data.isPrimary is bool &&
              data.active is bool &&
-             (
-               (
-                 isPrimarySlot &&
-                 devId == 'dev_primary_1' &&
-                 data.email == 'mahelm311@gmail.com' &&
-                 data.slot == 1 &&
-                 data.isPrimary == true &&
-                 data.active == true
-               ) ||
-               (
-                 !isPrimarySlot &&
-                 data.slot >= 2 &&
-                 data.slot <= 5 &&
-                 data.isPrimary == false
-               )
-             ) &&
+             isValidDeveloperSlot(data, devId) &&
              isValidDeveloperPermissions(data.permissions, data.isPrimary) &&
              isValidTimestampOrIso(data.createdAt) &&
              (!('updatedAt' in data) || isValidTimestampOrIso(data.updatedAt)) &&
@@ -1612,10 +1504,11 @@ service cloud.firestore {
 
     // Prevents disabling, demoting, or stripping permissions from the primary developer record.
     function isPrimaryDevProtectedOnUpdate(devId) {
-      let wasPrimary = devId == 'dev_primary_1' ||
-                       resource.data.email == 'mahelm311@gmail.com' ||
-                       resource.data.get('isPrimary', false) == true;
-      return !wasPrimary || (
+      return (
+        devId != 'dev_primary_1' &&
+        resource.data.get('email', '') != 'mahelm311@gmail.com' &&
+        resource.data.get('isPrimary', false) != true
+      ) || (
         request.resource.data.active == true &&
         request.resource.data.isPrimary == true &&
         request.resource.data.email == 'mahelm311@gmail.com' &&
@@ -1627,8 +1520,8 @@ service cloud.firestore {
       );
     }
 
-    // ---- 11. Public Shops Directory Validator ----
-    // Strictly forbids private/sensitive shop credentials (NO ownerPin, passwordHash, email, paidEndsAt, lastPaymentReceiptId).
+    // ---- 12. Public Shops Directory Validator ----
+    // Strictly forbids sensitive shop credentials (NO ownerPin, passwordHash, email, paidEndsAt, trialEndsAt, lastPaymentReceiptId).
     function isValidPublicShop(data, shopCode) {
       return hasOnlyAllowedFields(data, [
                'shopCode',
@@ -1666,12 +1559,13 @@ service cloud.firestore {
                'forSaleCount',
                'ratingAvg',
                'ratingCount',
+               'verifiedDocs',
                'createdAt',
                'updatedAt'
              ]) &&
-             isValidString(data.shopCode, 2, 40) &&
+             isValidDocIdSegment(data.shopCode, 2, 40) &&
              data.shopCode == shopCode &&
-             isValidString(data.shopId, 1, 128) &&
+             isValidDocIdSegment(data.shopId, 1, 128) &&
              isValidString(data.ownerUid, 1, 128) &&
              isValidString(data.shopName, 1, 120) &&
              isValidOptionalString(data, 'ownerName', 0, 100) &&
@@ -1687,13 +1581,13 @@ service cloud.firestore {
              isValidInt(data.forSaleCount, 0, 100000) &&
              isValidNumber(data.ratingAvg, 0, 5) &&
              isValidInt(data.ratingCount, 0, 1000000) &&
-             (!('verifiedDocs' in data) || data.verifiedDocs is bool) &&
+             data.verifiedDocs is bool &&
              isValidOptionalString(data, 'workingHours', 0, 150) &&
              isValidTimestampOrIso(data.createdAt) &&
              isValidTimestampOrIso(data.updatedAt);
     }
 
-    // ---- 12. Registered Customers Directory Validator ----
+    // ---- 13. Registered Customers Directory Validator ----
     // Strictly forbids passwordHash or secrets; locks role to 'customer'.
     function isValidRegisteredCustomer(data, customerId) {
       return hasOnlyAllowedFields(data, [
@@ -1702,8 +1596,10 @@ service cloud.firestore {
                'name',
                'phone',
                'email',
+               'city',
                'role',
                'customerPlan',
+               'requestedPlan',
                'customerBillingCycle',
                'planPaymentRef',
                'planExpiresAt',
@@ -1727,9 +1623,11 @@ service cloud.firestore {
              isValidString(data.ownerUid, 1, 128) &&
              isValidString(data.name, 1, 100) &&
              isValidOptionalString(data, 'phone', 0, 32) &&
-             (!('email' in data) || data.email == '' || isValidEmail(data.email)) &&
+             isValidOptionalEmail(data, 'email', 120) &&
+             isValidOptionalString(data, 'city', 0, 120) &&
              data.role == 'customer' &&
              data.customerPlan in ['cust_free', 'cust_plus', 'cust_vip'] &&
+             (!('requestedPlan' in data) || data.requestedPlan in ['cust_free', 'cust_plus', 'cust_vip']) &&
              data.customerBillingCycle in ['monthly', 'yearly'] &&
              isValidOptionalString(data, 'planPaymentRef', 0, 80) &&
              isValidOptionalNullableDate(data, 'planExpiresAt') &&
@@ -1739,7 +1637,7 @@ service cloud.firestore {
              isValidTimestampOrIso(data.updatedAt);
     }
 
-    // ---- 13. Support Requests & Complaints Validator ----
+    // ---- 14. Support Requests & Complaints Validator ----
     function isValidSupportRequest(data, reqId) {
       return hasOnlyAllowedFields(data, [
                'id',
@@ -1781,7 +1679,7 @@ service cloud.firestore {
              data.senderRole in ['owner', 'tech', 'customer', 'advertiser', 'guest'] &&
              isValidString(data.senderName, 1, 100) &&
              isValidOptionalString(data, 'senderPhone', 0, 32) &&
-             (!('senderEmail' in data) || data.senderEmail == '' || isValidEmail(data.senderEmail)) &&
+             isValidOptionalEmail(data, 'senderEmail', 120) &&
              isValidOptionalString(data, 'shopOrTicketRef', 0, 60) &&
              isValidString(data.subject, 2, 140) &&
              isValidString(data.message, 4, 2000) &&
@@ -1793,7 +1691,7 @@ service cloud.firestore {
              isValidTimestampOrIso(data.updatedAt);
     }
 
-    // ---- 14. Verified Payment Receipts Ledger Validator ----
+    // ---- 15. Payment Receipts Verification Ledger Validator ----
     function isValidPaymentReceipt(data, receiptId) {
       return hasOnlyAllowedFields(data, [
                'id',
@@ -1814,7 +1712,10 @@ service cloud.firestore {
                'status',
                'activatedAt',
                'expiresAt',
-               'createdAt'
+               'verifiedBy',
+               'verifiedAt',
+               'createdAt',
+               'updatedAt'
              ]) &&
              hasRequiredFields(data, [
                'id',
@@ -1830,8 +1731,6 @@ service cloud.firestore {
                'paymentRef',
                'payerName',
                'status',
-               'activatedAt',
-               'expiresAt',
                'createdAt'
              ]) &&
              isValidString(data.id, 1, 128) &&
@@ -1852,10 +1751,13 @@ service cloud.firestore {
              isValidString(data.payerName, 1, 100) &&
              isValidOptionalString(data, 'payerPhone', 0, 32) &&
              isValidOptionalString(data, 'shopCode', 0, 40) &&
-             data.status == 'verified_paid' &&
-             isValidTimestampOrIso(data.activatedAt) &&
-             isValidTimestampOrIso(data.expiresAt) &&
-             isValidTimestampOrIso(data.createdAt);
+             data.status in ['pending_verification', 'verified_paid', 'rejected'] &&
+             isValidOptionalNullableDate(data, 'activatedAt') &&
+             isValidOptionalNullableDate(data, 'expiresAt') &&
+             isValidOptionalString(data, 'verifiedBy', 0, 100) &&
+             isValidOptionalNullableDate(data, 'verifiedAt') &&
+             isValidTimestampOrIso(data.createdAt) &&
+             isValidOptionalNullableDate(data, 'updatedAt');
     }
 
     // ===============================================================
@@ -1864,320 +1766,357 @@ service cloud.firestore {
 
     // 1. Multi-tenant Shops
     match /shops/{shopId} {
-      allow read: if isSuperAdmin() || isOwner(resource.data.ownerUid);
+      allow read: if isPrimaryDeveloper() || isOwner(resource.data.ownerUid);
 
       allow create: if isValidShop(request.resource.data) && (
-                       isSuperAdmin() ||
-                       (isAuthenticated() && isValidOwnerShopCreate(request.resource.data))
+                       isPrimaryDeveloper() ||
+                       (isAuthenticated() && isValidOwnerShopCreate(request.resource.data, shopId))
                      );
 
-      allow update: if isValidShop(request.resource.data) && (
-                       isSuperAdmin() ||
-                       (
-                         isOwner(resource.data.ownerUid) &&
-                         isValidOwnerShopUpdate()
-                       )
-                     );
+      allow update: if isValidShop(request.resource.data) &&
+                       request.resource.data.createdAt == resource.data.createdAt && (
+                         isPrimaryDeveloper() ||
+                         (
+                           isOwner(resource.data.ownerUid) &&
+                           isValidOwnerShopUpdate()
+                         )
+                       );
 
-      allow delete: if isSuperAdmin();
+      allow delete: if isPrimaryDeveloper();
 
       // 2. Private Repair Tickets (NEVER public)
       match /tickets/{ticketId} {
-        allow read: if isSuperAdmin() || isShopOwner(shopId);
+        allow read: if isPrimaryDeveloper() || isShopOwner(shopId);
 
-        allow create: if (isSuperAdmin() || isShopOwner(shopId)) &&
+        allow create: if (isPrimaryDeveloper() || isShopOwner(shopId)) &&
                          isValidTicket(request.resource.data, ticketId);
 
-        allow update: if (isSuperAdmin() || isShopOwner(shopId)) &&
+        allow update: if (isPrimaryDeveloper() || isShopOwner(shopId)) &&
                          isValidTicket(request.resource.data, ticketId) &&
                          (!('id' in resource.data) || request.resource.data.get('id', null) == resource.data.id) &&
                          request.resource.data.createdAt == resource.data.createdAt;
 
-        allow delete: if isSuperAdmin() || isShopOwner(shopId);
+        allow delete: if isPrimaryDeveloper() || isShopOwner(shopId);
       }
 
-      // 3a. Private Shop Expenses (NEVER public)
+      // 3. Private Shop Expenses (NEVER public)
       match /expenses/{expenseId} {
-        allow read: if isSuperAdmin() || isShopOwner(shopId);
+        allow read: if isPrimaryDeveloper() || isShopOwner(shopId);
 
-        allow create: if (isSuperAdmin() || isShopOwner(shopId)) &&
+        allow create: if (isPrimaryDeveloper() || isShopOwner(shopId)) &&
                          isValidExpense(request.resource.data, expenseId);
 
-        allow update: if (isSuperAdmin() || isShopOwner(shopId)) &&
+        allow update: if (isPrimaryDeveloper() || isShopOwner(shopId)) &&
                          isValidExpense(request.resource.data, expenseId) &&
                          (!('id' in resource.data) || request.resource.data.get('id', null) == resource.data.id) &&
-                         (!('createdAt' in resource.data) || request.resource.data.get('createdAt', null) == resource.data.createdAt);
+                         request.resource.data.createdAt == resource.data.createdAt;
 
-        allow delete: if isSuperAdmin() || isShopOwner(shopId);
+        allow delete: if isPrimaryDeveloper() || isShopOwner(shopId);
       }
 
-      // 3b. Private Spare Parts Inventory (NEVER public)
+      // 4. Private Spare Parts Inventory (NEVER public)
       match /inventory/{itemId} {
-        allow read: if isSuperAdmin() || isShopOwner(shopId);
+        allow read: if isPrimaryDeveloper() || isShopOwner(shopId);
 
-        allow create: if (isSuperAdmin() || isShopOwner(shopId)) &&
+        allow create: if (isPrimaryDeveloper() || isShopOwner(shopId)) &&
                          isValidInventoryItem(request.resource.data, itemId);
 
-        allow update: if (isSuperAdmin() || isShopOwner(shopId)) &&
+        allow update: if (isPrimaryDeveloper() || isShopOwner(shopId)) &&
                          isValidInventoryItem(request.resource.data, itemId) &&
                          (!('id' in resource.data) || request.resource.data.get('id', null) == resource.data.id) &&
-                         (!('createdAt' in resource.data) || request.resource.data.get('createdAt', null) == resource.data.createdAt);
+                         request.resource.data.createdAt == resource.data.createdAt;
 
-        allow delete: if isSuperAdmin() || isShopOwner(shopId);
+        allow delete: if isPrimaryDeveloper() || isShopOwner(shopId);
       }
     }
 
-    // 4. Public-Safe Customer Tracking Mirror
+    // 5. Public-Safe Customer Tracking Mirror (NO direct customer mutation)
     match /public_tracking/{ticketCode} {
-      // Single-document lookup by exact ticketCode only; listing is strictly forbidden.
-      allow get: if true;
-      allow list: if false;
+      // Single-document lookup requires auth (incl. Anonymous Auth); listing restricted to Primary Developer.
+      allow get: if isAuthenticated();
+      allow list: if isPrimaryDeveloper();
 
       allow create: if isValidPublicTracking(request.resource.data, ticketCode) && (
-                       isSuperAdmin() ||
+                       isPrimaryDeveloper() ||
                        isShopOwner(request.resource.data.shopId)
                      );
 
-      allow update: if isValidPublicTracking(request.resource.data, ticketCode) && (
-                       // Super admin full valid update (keeps immutable identity keys intact unless admin overrides)
-                       isSuperAdmin() ||
-                       // Shop owner update for their own shop's tracking doc
-                       (
-                         isShopOwner(resource.data.shopId) &&
-                         areImmutableFieldsUnchanged(['shopId', 'ticketId', 'ticketNo', 'createdAt'])
-                       ) ||
-                       // Public customer approval/rejection ONLY while awaiting_approval
-                       isValidPublicCustomerApprovalUpdate() ||
-                       // Public customer delivery confirmation/dispute ONLY while delivery_pending
-                       isValidPublicDeliveryResponseUpdate()
-                     );
+      allow update: if isValidPublicTracking(request.resource.data, ticketCode) &&
+                       request.resource.data.ticketNo == resource.data.ticketNo &&
+                       request.resource.data.createdAt == resource.data.createdAt && (
+                         isPrimaryDeveloper() ||
+                         (
+                           isShopOwner(resource.data.shopId) &&
+                           areImmutableFieldsUnchanged(['shopId', 'ticketId', 'ticketNo', 'createdAt'])
+                         )
+                       );
 
-      allow delete: if isSuperAdmin() || isShopOwner(resource.data.shopId);
+      allow delete: if isPrimaryDeveloper() || isShopOwner(resource.data.shopId);
     }
 
-    // 5. Public-Safe Shop Storefronts (For-Sale catalog only; NO buyPrice)
-    match /public_storefronts/{shopCode} {
-      // Single-document lookup by exact shopCode only; listing is strictly forbidden.
-      allow get: if true;
-      allow list: if false;
+    // 6. Append-Only Customer Tracking Actions (Approvals & Delivery Confirmations/Disputes)
+    match /public_tracking_actions/{actionId} {
+      allow read: if isPrimaryDeveloper() || (
+                       isAuthenticated() && (
+                         resource.data.ownerUid == request.auth.uid ||
+                         isTrackingTicketShopOwner(resource.data.ticketNo)
+                       )
+                     );
 
+      // Authenticated customer appends an action ONLY for an existing public_tracking ticket in the expected state.
+      allow create: if isAuthenticated() &&
+                       isValidPublicTrackingAction(request.resource.data) &&
+                       request.resource.data.ownerUid == request.auth.uid &&
+                       exists(/databases/$(database)/documents/public_tracking/$(request.resource.data.ticketNo)) &&
+                       (
+                         (
+                           request.resource.data.actionType == 'approval' &&
+                           get(/databases/$(database)/documents/public_tracking/$(request.resource.data.ticketNo)).data.get('status', '') == 'awaiting_approval'
+                         ) ||
+                         (
+                           request.resource.data.actionType == 'delivery' &&
+                           get(/databases/$(database)/documents/public_tracking/$(request.resource.data.ticketNo)).data.get('status', '') == 'delivery_pending'
+                         )
+                       );
+
+      allow update: if isPrimaryDeveloper() &&
+                       isValidPublicTrackingAction(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['ownerUid', 'ticketNo', 'createdAt']);
+
+      allow delete: if isPrimaryDeveloper();
+    }
+
+    // 7. Public-Safe Shop Storefronts (Metadata-only parent; products live in /products subcollection)
+    match /public_storefronts/{shopCode} {
+      allow get: if true;
+      allow list: if isPrimaryDeveloper();
+
+      // Strictly verify caller owns shops/{shopId} (with matching shopCode) AND canonical public_shops/{shopCode} lock.
       allow create: if isValidPublicStorefront(request.resource.data, shopCode) && (
-                       isSuperAdmin() ||
+                       isPrimaryDeveloper() ||
                        (
                          isAuthenticated() &&
                          request.resource.data.ownerUid == request.auth.uid &&
-                         (
-                           isShopOwner(request.resource.data.shopId) ||
-                           request.resource.data.shopId == ('shop_' + request.auth.uid)
-                         )
+                         ownsShopWithCode(request.resource.data.shopId, shopCode) &&
+                         ownsPublicShop(shopCode)
                        )
                      );
 
-      allow update: if isValidPublicStorefront(request.resource.data, shopCode) && (
-                       isSuperAdmin() ||
+      allow update: if isValidPublicStorefront(request.resource.data, shopCode) &&
+                       request.resource.data.shopCode == resource.data.shopCode &&
+                       request.resource.data.createdAt == resource.data.createdAt && (
+                         isPrimaryDeveloper() ||
+                         (
+                           isOwner(resource.data.ownerUid) &&
+                           ownsShopWithCode(resource.data.shopId, shopCode) &&
+                           ownsPublicShop(shopCode) &&
+                           areImmutableFieldsUnchanged(['ownerUid', 'shopId', 'shopCode', 'createdAt'])
+                         )
+                       );
+
+      allow delete: if isPrimaryDeveloper() ||
                        (
                          isOwner(resource.data.ownerUid) &&
-                         areImmutableFieldsUnchanged(['ownerUid', 'shopId', 'shopCode'])
-                       )
-                     );
+                         ownsShopWithCode(resource.data.shopId, shopCode) &&
+                         ownsPublicShop(shopCode)
+                       );
 
-      allow delete: if isSuperAdmin() || isOwner(resource.data.ownerUid);
+      // 7b. Storefront For-Sale Products Subcollection (buyPrice strictly forbidden)
+      match /products/{productId} {
+        allow read: if true;
+
+        allow create: if isValidStorefrontProduct(request.resource.data, productId) && (
+                         isPrimaryDeveloper() ||
+                         isStorefrontOwner(shopCode)
+                       );
+
+        allow update: if isValidStorefrontProduct(request.resource.data, productId) &&
+                         request.resource.data.id == resource.data.id &&
+                         request.resource.data.createdAt == resource.data.createdAt && (
+                           isPrimaryDeveloper() ||
+                           isStorefrontOwner(shopCode)
+                         );
+
+        allow delete: if isPrimaryDeveloper() || isStorefrontOwner(shopCode);
+      }
     }
 
-    // 6. Public Store Purchase Orders (Write-only for customers; private PII restricted to shop owner & admin)
+    // 8. Public Store Purchase Orders (Auth required; customer PII restricted to order owner, storefront owner & Primary Developer)
     match /public_store_orders/{orderId} {
-      // Strictly deny public read/list so customerPhone and customerName are never leaked.
-      allow read: if isSuperAdmin() || isStorefrontOwner(resource.data.shopCode);
-
-      // Public customers may submit new orders ONLY with status == 'pending' and strictly validated fields.
-      allow create: if isValidPublicStoreOrder(request.resource.data) &&
-                       request.resource.data.status == 'pending';
-
-      // Only Super Admin or the verified storefront owner may update order status;
-      // order details and customer PII remain immutable for non-admins.
-      allow update: if isValidPublicStoreOrder(request.resource.data) && (
-                       isSuperAdmin() ||
-                       (
-                         isStorefrontOwner(resource.data.shopCode) &&
-                         areImmutableFieldsUnchanged([
-                           'shopCode',
-                           'productId',
-                           'productName',
-                           'qty',
-                           'unitPrice',
-                           'totalAmount',
-                           'customerName',
-                           'customerPhone',
-                           'deliveryMethod',
-                           'note',
-                           'at'
-                         ]) &&
-                         isValidStoreOrderStatusTransition()
+      allow read: if isPrimaryDeveloper() || (
+                       isAuthenticated() && (
+                         resource.data.ownerUid == request.auth.uid ||
+                         isStorefrontOwner(resource.data.shopCode)
                        )
                      );
 
-      allow delete: if isSuperAdmin() || isStorefrontOwner(resource.data.shopCode);
+      allow create: if isAuthenticated() &&
+                       isValidStoreOrder(request.resource.data) &&
+                       request.resource.data.ownerUid == request.auth.uid &&
+                       request.resource.data.status == 'pending' &&
+                       exists(/databases/$(database)/documents/public_storefronts/$(request.resource.data.shopCode));
+
+      allow update: if isValidStoreOrder(request.resource.data) &&
+                       request.resource.data.ownerUid == resource.data.ownerUid &&
+                       request.resource.data.shopCode == resource.data.shopCode &&
+                       request.resource.data.createdAt == resource.data.createdAt && (
+                         isPrimaryDeveloper() ||
+                         (
+                           isStorefrontOwner(resource.data.shopCode) &&
+                           isValidStoreOrderStatusUpdate()
+                         )
+                       );
+
+      allow delete: if isPrimaryDeveloper();
     }
 
-    // 7. Sponsored Ad Requests (Public write-only pending submissions; developer-only review/management)
+    // 9. Sponsored Ad Requests (Auth required; pending_review only on create; Primary Developer review)
     match /ad_requests/{adId} {
-      // Strictly deny public read/list so advertiserPhone, advertiserEmail, and paymentRef are never leaked.
-      allow read: if isAuthorizedAdsDeveloper();
+      allow read: if isPrimaryDeveloper() ||
+                     (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
 
-      // Public advertisers may submit ONLY strictly validated 'pending' requests without forged review fields.
-      allow create: if isValidAdRequest(request.resource.data, adId) && (
-                       isAuthorizedAdsDeveloper() ||
-                       (
-                         request.resource.data.status == 'pending' &&
-                         !request.resource.data.keys().hasAny([
-                           'reviewNote',
-                           'reviewedBy',
-                           'reviewedAt',
-                           'startsAt',
-                           'expiresAt'
-                         ])
-                       )
-                     );
+      allow create: if isAuthenticated() &&
+                       isValidAdRequest(request.resource.data, adId) && (
+                         isPrimaryDeveloper() ||
+                         (
+                           request.resource.data.ownerUid == request.auth.uid &&
+                           request.resource.data.status == 'pending_review' &&
+                           !request.resource.data.keys().hasAny([
+                             'reviewNote',
+                             'reviewedBy',
+                             'reviewedAt',
+                             'startsAt',
+                             'expiresAt'
+                           ])
+                         )
+                       );
 
-      // Only authorized developers may review/update ad requests; createdAt and id remain immutable.
-      allow update: if isAuthorizedAdsDeveloper() &&
+      allow update: if isPrimaryDeveloper() &&
                        isValidAdRequest(request.resource.data, adId) &&
                        (!('id' in resource.data) || request.resource.data.get('id', null) == resource.data.id) &&
+                       request.resource.data.ownerUid == resource.data.ownerUid &&
                        request.resource.data.createdAt == resource.data.createdAt;
 
-      allow delete: if isAuthorizedAdsDeveloper();
+      allow delete: if isPrimaryDeveloper();
     }
 
-    // 8. Public Approved Sponsored Ads (Public read ONLY where status == 'approved')
+    // 10. Public Approved Sponsored Ads (Public read ONLY where status == 'approved'; Primary Developer writes)
     match /public_ads/{adId} {
-      // Public queries MUST filter status == 'approved'; unapproved/pending/rejected ads are never publicly readable.
-      allow read: if resource.data.status == 'approved' || isAuthorizedAdsDeveloper();
+      allow read: if resource.data.status == 'approved' || isPrimaryDeveloper();
 
-      allow create: if isAuthorizedAdsDeveloper() &&
+      allow create: if isPrimaryDeveloper() &&
                        isValidPublicAd(request.resource.data, adId);
 
-      allow update: if isAuthorizedAdsDeveloper() &&
+      allow update: if isPrimaryDeveloper() &&
                        isValidPublicAd(request.resource.data, adId) &&
+                       request.resource.data.adCode == resource.data.adCode &&
+                       request.resource.data.startsAt == resource.data.startsAt &&
                        (!('id' in resource.data) || request.resource.data.get('id', null) == resource.data.id);
 
-      allow delete: if isAuthorizedAdsDeveloper();
+      allow delete: if isPrimaryDeveloper();
     }
 
-    // 9. Platform Developers (5-Slot RBAC controlled exclusively by the Primary Developer)
+    // 11. Platform Developers Registry (Strictly Primary Developer ONLY)
     match /platform_developers/{devId} {
-      // Primary developer may read all slots; active verified co-developers may read ONLY their own doc.
-      allow read: if isPrimaryDeveloper() || (
-                       isAuthenticated() &&
-                       request.auth.token.get('email_verified', false) == true &&
-                       resource.data.active == true &&
-                       (
-                         resource.data.get('uid', '') == request.auth.uid ||
-                         resource.data.email == request.auth.token.get('email', '')
-                       )
-                     );
+      allow read: if isPrimaryDeveloper();
 
       allow create: if isPrimaryDeveloper() &&
                        isValidPlatformDeveloper(request.resource.data, devId);
 
-      // Primary developer may update slots, but NEVER disable, demote, or strip permissions from dev_primary_1 / mahelm311@gmail.com.
       allow update: if isPrimaryDeveloper() &&
                        isValidPlatformDeveloper(request.resource.data, devId) &&
                        (!('id' in resource.data) || request.resource.data.get('id', null) == resource.data.id) &&
                        request.resource.data.createdAt == resource.data.createdAt &&
                        isPrimaryDevProtectedOnUpdate(devId);
 
-      // Primary developer may delete co-developer slots 2..5, NEVER dev_primary_1 / mahelm311@gmail.com.
       allow delete: if isPrimaryDeveloper() &&
                        devId != 'dev_primary_1' &&
-                       resource.data.email != 'mahelm311@gmail.com' &&
+                       resource.data.get('email', '') != 'mahelm311@gmail.com' &&
                        resource.data.get('isPrimary', false) != true;
     }
 
-    // 10. Public Live Shops Directory (Global real-time directory; NO ownerPin or passwordHash)
+    // 12. Public Live Shops Directory (Global public read; strictly verified ownership & zero metric/badge forgery)
     match /public_shops/{shopCode} {
-      // Publicly readable (get & list) so customers worldwide see the live Shops Directory via onSnapshot.
       allow read: if true;
 
-      // Authenticated shop owner or authorized shops developer / super admin may create strictly validated directory entries.
       allow create: if isValidPublicShop(request.resource.data, shopCode) && (
-                       isAuthorizedShopsDeveloper() ||
-                       (
-                         isAuthenticated() &&
-                         request.resource.data.ownerUid == request.auth.uid
-                       )
-                     );
-
-      // Owner may update their own directory listing (shopCode, shopId, ownerUid immutable; cannot self-unsuspend);
-      // authorized shops developer / super admin may update any shop listing (shopCode immutable).
-      allow update: if isValidPublicShop(request.resource.data, shopCode) && (
-                       (
-                         isAuthorizedShopsDeveloper() &&
-                         areImmutableFieldsUnchanged(['shopCode'])
-                       ) ||
-                       (
-                         isOwner(resource.data.ownerUid) &&
-                         areImmutableFieldsUnchanged(['shopCode', 'shopId', 'ownerUid']) &&
-                         (resource.data.status != 'suspended' || request.resource.data.status == 'suspended')
-                       )
-                     );
-
-      allow delete: if isSuperAdmin();
-    }
-
-    // 11. Registered Customers Directory (Private PII; synced on signup for Developer Console Section 2)
-    match /registered_customers/{customerId} {
-      // Customers may read ONLY their own record; Super Admin / authorized customers developer may read/list all.
-      allow read: if isAuthorizedCustomersDeveloper() ||
-                     (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
-
-      // Authenticated user creates their own customer record (NO passwordHash, role locked to 'customer').
-      // Paid customer plans require non-empty planPaymentRef & planExpiresAt for non-admins.
-      allow create: if isValidRegisteredCustomer(request.resource.data, customerId) && (
-                       isAuthorizedCustomersDeveloper() ||
+                       isPrimaryDeveloper() ||
                        (
                          isAuthenticated() &&
                          request.resource.data.ownerUid == request.auth.uid &&
-                         (
-                           request.resource.data.customerPlan == 'cust_free' ||
-                           (
-                             isValidString(request.resource.data.get('planPaymentRef', ''), 4, 80) &&
-                             request.resource.data.get('planExpiresAt', null) != null
-                           )
-                         )
+                         ownsShopWithCode(request.resource.data.shopId, shopCode) &&
+                         request.resource.data.plan == 'free' &&
+                         request.resource.data.status == 'free' &&
+                         request.resource.data.ratingAvg == 0 &&
+                         request.resource.data.ratingCount == 0 &&
+                         request.resource.data.verifiedDocs == false
                        )
                      );
 
-      // Owner may update their own profile/plan (keeping id, ownerUid, createdAt, role immutable);
-      // Super Admin / authorized customers developer may manage customer plans (keeping id, createdAt immutable).
-      allow update: if isValidRegisteredCustomer(request.resource.data, customerId) && (
-                       (
-                         isAuthorizedCustomersDeveloper() &&
-                         areImmutableFieldsUnchanged(['id', 'createdAt'])
-                       ) ||
-                       (
-                         isOwner(resource.data.ownerUid) &&
-                         areImmutableFieldsUnchanged(['id', 'ownerUid', 'createdAt', 'role']) &&
+      allow update: if isValidPublicShop(request.resource.data, shopCode) &&
+                       request.resource.data.shopCode == resource.data.shopCode &&
+                       request.resource.data.createdAt == resource.data.createdAt && (
+                         isPrimaryDeveloper() ||
                          (
-                           request.resource.data.customerPlan == 'cust_free' ||
-                           request.resource.data.customerPlan == resource.data.customerPlan ||
-                           (
-                             isValidString(request.resource.data.get('planPaymentRef', ''), 4, 80) &&
-                             request.resource.data.get('planExpiresAt', null) != null
-                           )
+                           isOwner(resource.data.ownerUid) &&
+                           ownsShopWithCode(resource.data.shopId, shopCode) &&
+                           areImmutableFieldsUnchanged([
+                             'shopCode',
+                             'shopId',
+                             'ownerUid',
+                             'plan',
+                             'status',
+                             'ratingAvg',
+                             'ratingCount',
+                             'verifiedDocs',
+                             'createdAt'
+                           ])
                          )
-                       )
-                     );
+                       );
 
-      allow delete: if isSuperAdmin();
+      allow delete: if isPrimaryDeveloper();
     }
 
-    // 12. Support Requests & Complaints (الطلبات والشكاوي)
-    match /support_requests/{reqId} {
-      // Users may read ONLY their own requests/complaints; Super Admin / authorized developers may read/list all.
-      allow read: if isAuthorizedDeveloper() ||
+    // 13. Registered Customers Directory (Private PII; no client plan self-upgrade)
+    match /registered_customers/{customerId} {
+      allow read: if isPrimaryDeveloper() ||
                      (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
 
-      // Any authenticated user (including anonymous auth) may submit an 'open' request with no forged admin reply.
+      allow create: if isValidRegisteredCustomer(request.resource.data, customerId) && (
+                       isPrimaryDeveloper() ||
+                       (
+                         isAuthenticated() &&
+                         request.resource.data.ownerUid == request.auth.uid &&
+                         request.resource.data.customerPlan == 'cust_free' &&
+                         request.resource.data.get('planExpiresAt', null) == null
+                       )
+                     );
+
+      allow update: if isValidRegisteredCustomer(request.resource.data, customerId) &&
+                       request.resource.data.id == resource.data.id &&
+                       request.resource.data.createdAt == resource.data.createdAt && (
+                         isPrimaryDeveloper() ||
+                         (
+                           isOwner(resource.data.ownerUid) &&
+                           areImmutableFieldsUnchanged([
+                             'id',
+                             'ownerUid',
+                             'role',
+                             'customerPlan',
+                             'planExpiresAt',
+                             'createdAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isPrimaryDeveloper();
+    }
+
+    // 14. Support Requests & Complaints (الطلبات والشكاوي)
+    match /support_requests/{reqId} {
+      allow read: if isPrimaryDeveloper() ||
+                     (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+
       allow create: if isAuthenticated() &&
                        isValidSupportRequest(request.resource.data, reqId) &&
                        request.resource.data.ownerUid == request.auth.uid &&
@@ -2186,9 +2125,10 @@ service cloud.firestore {
                        request.resource.data.get('repliedBy', '') == '' &&
                        request.resource.data.get('repliedAt', null) == null;
 
-      // Only Super Admin / authorized developers may reply or update status; all sender fields remain immutable.
-      allow update: if isAuthorizedDeveloper() &&
+      allow update: if isPrimaryDeveloper() &&
                        isValidSupportRequest(request.resource.data, reqId) &&
+                       request.resource.data.ownerUid == resource.data.ownerUid &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
                        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                          'status',
                          'adminReply',
@@ -2197,34 +2137,39 @@ service cloud.firestore {
                          'updatedAt'
                        ]);
 
-      allow delete: if isSuperAdmin();
+      allow delete: if isPrimaryDeveloper();
     }
 
-    // 13. Automated Verified Payment Ledger (Immutable Audit Trail)
+    // 15. Payment Receipts Verification Ledger (Clients submit pending_verification ONLY; Primary Developer verifies)
     match /payment_receipts/{receiptId} {
-      // Users may read ONLY their own payment receipts; Super Admin / authorized developers may read/list all.
-      allow read: if isAuthorizedDeveloper() ||
+      allow read: if isPrimaryDeveloper() ||
                      (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
 
-      // Authenticated user creates a strictly validated 'verified_paid' receipt owned by request.auth.uid (amount > 0).
-      allow create: if isValidPaymentReceipt(request.resource.data, receiptId) &&
-                       request.resource.data.status == 'verified_paid' &&
+      allow create: if isValidPaymentReceipt(request.resource.data, receiptId) && (
+                       isPrimaryDeveloper() ||
                        (
-                         isSuperAdmin() ||
-                         (
-                           isAuthenticated() &&
-                           request.resource.data.ownerUid == request.auth.uid
-                         )
-                       );
+                         isAuthenticated() &&
+                         request.resource.data.ownerUid == request.auth.uid &&
+                         request.resource.data.status == 'pending_verification' &&
+                         !request.resource.data.keys().hasAny([
+                           'activatedAt',
+                           'expiresAt',
+                           'verifiedBy',
+                           'verifiedAt'
+                         ])
+                       )
+                     );
 
-      // Payment audit ledger is strictly immutable on update.
-      allow update: if false;
+      allow update: if isPrimaryDeveloper() &&
+                       isValidPaymentReceipt(request.resource.data, receiptId) &&
+                       request.resource.data.id == resource.data.id &&
+                       request.resource.data.ownerUid == resource.data.ownerUid &&
+                       request.resource.data.createdAt == resource.data.createdAt;
 
-      // Super Admin delete only if needed.
-      allow delete: if isSuperAdmin();
+      allow delete: if isPrimaryDeveloper();
     }
 
-    // 14. Default Deny Everything Else
+    // 16. Default Deny Everything Else
     match /{document=**} {
       allow read, write: if false;
     }
