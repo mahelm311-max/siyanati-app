@@ -2,7 +2,7 @@
   'use strict';
 
   const DB_NAME = 'siyanati_pro_db';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const LS_KEY = 'siyanati_pro_fallback_v1';
 
   const STATUSES = [
@@ -296,69 +296,113 @@
   };
 
   // =========================================================
-  // SPONSORED ADS SYSTEM (إعلانات صيانتي الممولة)
+  // SPONSORED ADS SYSTEM (إعلانات صيانتي الممولة — صور وفيديو)
   // =========================================================
   const AD_PACKAGES = [
     {
       id: 'starter_3d',
       name: 'باقة البداية السريعة',
+      nameEn: 'Starter Quick Package',
       badge: 'إعلان ممول',
+      badgeEn: 'Sponsored',
       durationDays: 3,
+      maxDurationSec: 15,
+      intervalMinutes: 120,
+      intervalLabel: 'يُعرض كل ساعتين',
+      intervalLabelEn: 'Shown every 2 hours',
       priority: 1,
       prices: { EG: 150, SA: 29, AE: 29, KW: 2.5, QA: 29, BH: 2.9, OM: 2.9, JO: 5, INTL: 7 },
       features: [
-        'ظهور مستمر لمدة 3 أيام في نافذة الإعلانات أسفل يسار الشاشة',
+        '🎬 مدة الإعلان (صورة أو فيديو): حتى 15 ثانية كحد أقصى',
+        '⏱️ وتيرة العرض: يظهر الإعلان مرة كل ساعتين لمدة 3 أيام',
         'زر تواصل مباشر (واتساب / اتصال / موقع / متجر صيانتي)',
-        'عداد مشاهدات ونقرات حقيقي لقياس أداء الإعلان',
-        'مراجعة واعتماد رسمي خلال ساعة واحدة بحد أقصى'
+        'عداد مشاهدات ونقرات + مراجعة رسمية خلال ساعة بحد أقصى'
+      ],
+      featuresEn: [
+        '🎬 Ad duration (Image or Video): up to 15 seconds max',
+        '⏱️ Frequency: displays once every 2 hours for 3 days',
+        'Direct CTA button (WhatsApp / Call / Website / Siyanati Store)',
+        'Live views & clicks counter + official review within 1 hour max'
       ]
     },
     {
       id: 'featured_7d',
       name: 'الباقة الأسبوعية الذهبية',
+      nameEn: 'Gold Weekly Package',
       badge: 'إعلان مميز ⭐',
+      badgeEn: 'Featured ⭐',
       durationDays: 7,
+      maxDurationSec: 30,
+      intervalMinutes: 90,
+      intervalLabel: 'يُعرض كل ساعة ونصف',
+      intervalLabelEn: 'Shown every 1.5 hours',
       priority: 2,
       popular: true,
       prices: { EG: 299, SA: 59, AE: 59, KW: 4.9, QA: 59, BH: 5.9, OM: 5.9, JO: 10, INTL: 14 },
       features: [
-        'ظهور مستمر لمدة 7 أيام كاملة مع أولوية عرض مضاعفة',
-        'دعم إضافة صورة أو بانر احترافي + شارة «إعلان مميز ⭐»',
+        '🎬 مدة الإعلان (صورة أو فيديو): حتى 30 ثانية كحد أقصى',
+        '⏱️ وتيرة العرض: يظهر الإعلان كل ساعة ونصف لمدة 7 أيام',
+        'شارة «إعلان مميز ⭐» + أولوية عرض مضاعفة أمام المستخدمين',
         'استهداف ذكي حسب الدولة والجمهور (عملاء / محلات / الجميع)',
-        'متابعة حالة الإعلان وإحصائيات النقرات بكود تتبع خاص'
+        'متابعة حالة الإعلان وإحصائيات المشاهدات والنقرات بكود خاص'
+      ],
+      featuresEn: [
+        '🎬 Ad duration (Image or Video): up to 30 seconds max',
+        '⏱️ Frequency: displays once every 1.5 hours for 7 days',
+        'Featured ⭐ badge + boosted display priority',
+        'Smart targeting by country & audience (Customers / Shops / All)',
+        'Real-time status & performance tracking via unique Ad Code'
       ]
     },
     {
       id: 'vip_30d',
       name: 'الباقة الشهرية VIP',
+      nameEn: 'VIP Monthly Package',
       badge: 'راعي رسمي 👑',
+      badgeEn: 'Official VIP 👑',
       durationDays: 30,
+      maxDurationSec: 60,
+      intervalMinutes: 60,
+      intervalLabel: 'يُعرض كل ساعة',
+      intervalLabelEn: 'Shown every 1 hour',
       priority: 3,
+      vip: true,
       prices: { EG: 899, SA: 169, AE: 169, KW: 14.5, QA: 169, BH: 16.9, OM: 16.9, JO: 29, INTL: 39 },
       features: [
-        'ظهور طوال 30 يوماً كاملة بأعلى أولوية تدوير في التطبيق',
-        'إطار ذهبي فاخر وشارة «راعي رسمي 👑» تجذب انتباه المستخدمين',
-        'استهداف مخصص + صورة عالية الوضوح + زر إجراء مباشر',
-        'توفير 40% مقارنة بالاشتراك الأسبوعي + أولوية في المراجعة'
+        '✨ تشمل كافة مميزات الباقة الثانية + مضاعفة المدة والتكرار:',
+        '🎬 مدة الإعلان (فيديو HD أو صورة): دقيقة كاملة (60 ثانية)',
+        '⏱️ وتيرة العرض الأعلى: يظهر الإعلان كل ساعة كاملة لمدة 30 يوماً',
+        '👑 إطار ذهبي فاخر متحرك + شارة «راعي رسمي 👑» وأولوية ظهور قصوى',
+        '🎟️ إمكانية إضافة كود خصم VIP قابل للنسخ المباشر داخل بطاقة الإعلان',
+        '⚡ أولوية قصوى في المراجعة + تقرير نسبة التفاعل (CTR%) + توفير 40%'
+      ],
+      featuresEn: [
+        '✨ Includes ALL Gold Weekly features PLUS doubled time & reach:',
+        '🎬 Ad duration (HD Video or Image): full 1 minute (60 seconds)',
+        '⏱️ Highest frequency: displays every 1 hour for 30 full days',
+        '👑 Animated luxury gold border + Official VIP 👑 badge & top priority',
+        '🎟️ Exclusive one-click copyable VIP Promo Code inside the ad card',
+        '⚡ VIP priority review + CTR% engagement report + 40% savings'
       ]
     }
   ];
 
   const AD_CTA_TYPES = [
-    { id: 'whatsapp', label: 'محادثة واتساب مباشرة', placeholder: 'مثال: 201096808278 أو 966551234567', btnText: 'تواصل واتساب 💬' },
-    { id: 'phone', label: 'اتصال هاتفي مباشر', placeholder: 'مثال: +201096808278', btnText: 'اتصل الآن 📞' },
-    { id: 'url', label: 'زيارة موقع أو متجر إلكتروني', placeholder: 'https://example.com', btnText: 'زيارة الرابط 🌐' },
-    { id: 'shop', label: 'فتح متجرك داخل صيانتي (كود المحل)', placeholder: 'مثال: SH-1001', btnText: 'تصفح المتجر 🏪' }
+    { id: 'whatsapp', label: 'محادثة واتساب مباشرة', labelEn: 'Direct WhatsApp Chat', placeholder: 'مثال: 201096808278 أو 966551234567', btnText: 'تواصل واتساب 💬', btnTextEn: 'WhatsApp 💬' },
+    { id: 'phone', label: 'اتصال هاتفي مباشر', labelEn: 'Direct Phone Call', placeholder: 'مثال: +201096808278', btnText: 'اتصل الآن 📞', btnTextEn: 'Call Now 📞' },
+    { id: 'url', label: 'زيارة موقع أو متجر إلكتروني', labelEn: 'Visit Website / Online Store', placeholder: 'https://example.com', btnText: 'زيارة الرابط 🌐', btnTextEn: 'Visit Link 🌐' },
+    { id: 'shop', label: 'فتح متجرك داخل صيانتي (كود المحل)', labelEn: 'Open Your Siyanati Store (Shop Code)', placeholder: 'مثال: SH-1001', btnText: 'تصفح المتجر 🏪', btnTextEn: 'Open Store 🏪' }
   ];
 
   const AD_AUDIENCES = [
-    { id: 'all', label: 'الجميع (عملاء + أصحاب محلات + فنيين)' },
-    { id: 'customers', label: 'العملاء العاديون فقط (باحثون عن الصيانة والشراء)' },
-    { id: 'shops', label: 'أصحاب المحلات والفنيون فقط (موردين وجملة)' }
+    { id: 'all', label: 'الجميع (عملاء + أصحاب محلات + فنيين)', labelEn: 'Everyone (Customers + Shops + Technicians)' },
+    { id: 'customers', label: 'العملاء العاديون فقط (باحثون عن الصيانة والشراء)', labelEn: 'Regular Customers Only' },
+    { id: 'shops', label: 'أصحاب المحلات والفنيون فقط (موردين وجملة)', labelEn: 'Repair Shops & Technicians Only (B2B)' }
   ];
 
   const ADS_KEY = 'siyanati_sponsored_ads_v1';
   const AD_COUNTER_KEY = 'siyanati_ad_counter_v1';
+  const AD_SCHED_KEY = 'siyanati_ad_schedule_v1';
 
   function getAdPackage(pkgId) {
     return AD_PACKAGES.find((p) => p.id === pkgId) || AD_PACKAGES[1];
@@ -368,7 +412,14 @@
     const pkg = getAdPackage(pkgId);
     const prof = getCountryProfile(countryCode);
     const price = (pkg.prices && pkg.prices[prof.code]) || pkg.prices.EG;
-    return { price, currency: prof.currency, durationDays: pkg.durationDays, pkg };
+    return {
+      price,
+      currency: prof.currency,
+      durationDays: pkg.durationDays,
+      maxDurationSec: pkg.maxDurationSec,
+      intervalMinutes: pkg.intervalMinutes,
+      pkg
+    };
   }
 
   function getAds() {
@@ -403,10 +454,19 @@
   function saveAd(ad) {
     const list = getAds();
     const nowIso = new Date().toISOString();
+    const pkg = getAdPackage(ad.packageId);
     const rec = Object.assign({
       id: 'ad_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       adCode: ad.adCode || nextAdCode(),
       status: 'pending', // pending | approved | rejected | paused | expired
+      mediaType: 'image', // image | video
+      image: '',
+      videoMediaId: '',
+      videoUrl: '',
+      videoDurationSec: 0,
+      maxDurationSec: pkg.maxDurationSec,
+      intervalMinutes: pkg.intervalMinutes,
+      promoCode: '',
       impressions: 0,
       clicks: 0,
       targetCountry: 'ALL',
@@ -414,7 +474,6 @@
       ctaType: 'whatsapp',
       ctaValue: '',
       ctaLabel: '',
-      image: '',
       reviewNote: '',
       reviewedBy: '',
       reviewedAt: null,
@@ -431,6 +490,10 @@
   }
 
   function deleteAd(id) {
+    const target = getAds().find((x) => x.id === id);
+    if (target && target.videoMediaId) {
+      deleteAdMedia(target.videoMediaId).catch(() => {});
+    }
     saveAdsList(getAds().filter((x) => x.id !== id));
   }
 
@@ -441,6 +504,31 @@
     if (!ad) return;
     ad[field] = (Number(ad[field]) || 0) + 1;
     saveAdsList(list);
+  }
+
+  function getAdSchedule() {
+    try {
+      const raw = localStorage.getItem(AD_SCHED_KEY);
+      if (raw) return JSON.parse(raw) || {};
+    } catch (e) {}
+    return {};
+  }
+
+  function markAdDisplayed(adId) {
+    if (!adId) return;
+    const sched = getAdSchedule();
+    sched[adId] = Date.now();
+    try { localStorage.setItem(AD_SCHED_KEY, JSON.stringify(sched)); } catch (e) {}
+  }
+
+  function isAdDueNow(ad) {
+    if (!ad) return false;
+    const pkg = getAdPackage(ad.packageId);
+    const intervalMs = (Number(ad.intervalMinutes) || pkg.intervalMinutes || 120) * 60000;
+    const sched = getAdSchedule();
+    const lastShown = Number(sched[ad.id]) || 0;
+    if (!lastShown) return true;
+    return (Date.now() - lastShown) >= intervalMs;
   }
 
   function getActiveAdsForDisplay(countryIso, audience) {
@@ -461,6 +549,10 @@
         if (pb !== pa) return pb - pa;
         return new Date(b.reviewedAt || b.createdAt) - new Date(a.reviewedAt || a.createdAt);
       });
+  }
+
+  function getDueAdsForDisplay(countryIso, audience) {
+    return getActiveAdsForDisplay(countryIso, audience).filter((a) => isAdDueNow(a));
   }
 
   function mergeCloudAds(cloudList) {
@@ -1136,6 +1228,9 @@
           if (!db.objectStoreNames.contains('settings')) {
             db.createObjectStore('settings', { keyPath: 'id' });
           }
+          if (!db.objectStoreNames.contains('ad_media')) {
+            db.createObjectStore('ad_media', { keyPath: 'id' });
+          }
         };
         req.onsuccess = (e) => {
           dbInstance = e.target.result;
@@ -1410,6 +1505,247 @@
     });
   }
 
+  const adMediaMemoryCache = {};
+
+  async function saveAdMedia(id, dataUrl, mimeType) {
+    if (!id || !dataUrl) return;
+    adMediaMemoryCache[id] = dataUrl;
+    if (useLocalStorage || !dbInstance || !dbInstance.objectStoreNames.contains('ad_media')) {
+      return;
+    }
+    try {
+      await txPromise('ad_media', 'readwrite', (s) => s.put({
+        id,
+        dataUrl,
+        mimeType: mimeType || 'video/mp4',
+        at: new Date().toISOString()
+      }));
+    } catch (e) {
+      console.warn('saveAdMedia failed:', e);
+    }
+  }
+
+  async function getAdMedia(id) {
+    if (!id) return '';
+    if (adMediaMemoryCache[id]) return adMediaMemoryCache[id];
+    if (useLocalStorage || !dbInstance || !dbInstance.objectStoreNames.contains('ad_media')) {
+      return '';
+    }
+    try {
+      const rec = await txPromise('ad_media', 'readonly', (s) => s.get(id));
+      if (rec && rec.dataUrl) {
+        adMediaMemoryCache[id] = rec.dataUrl;
+        return rec.dataUrl;
+      }
+    } catch (e) {}
+    return '';
+  }
+
+  async function deleteAdMedia(id) {
+    if (!id) return;
+    delete adMediaMemoryCache[id];
+    if (useLocalStorage || !dbInstance || !dbInstance.objectStoreNames.contains('ad_media')) return;
+    try {
+      await txPromise('ad_media', 'readwrite', (s) => s.delete(id));
+    } catch (e) {}
+  }
+
+  function readVideoFileWithDuration(file, maxSeconds, maxSizeMB) {
+    maxSeconds = Number(maxSeconds) || 15;
+    maxSizeMB = Number(maxSizeMB) || 8;
+    return new Promise((resolve, reject) => {
+      if (!file || !String(file.type || '').startsWith('video/')) {
+        reject(new Error('يرجى اختيار ملف فيديو صالح (MP4 / WebM / MOV)'));
+        return;
+      }
+      if (file.size > maxSizeMB * 1024 * 1024) {
+        reject(new Error(`حجم الفيديو كبير جداً — الحد الأقصى ${maxSizeMB} ميجابايت (أو استخدم رابط فيديو مباشر)`));
+        return;
+      }
+      const objUrl = URL.createObjectURL(file);
+      const vid = document.createElement('video');
+      vid.preload = 'metadata';
+      vid.muted = true;
+      vid.onloadedmetadata = () => {
+        const dur = Math.ceil(Number(vid.duration) || 0);
+        URL.revokeObjectURL(objUrl);
+        if (dur > maxSeconds + 0.5) {
+          reject(new Error(`مدة الفيديو (${dur} ثانية) تتجاوز الحد الأقصى للباقة المختارة (${maxSeconds} ثانية)`));
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = (ev) => resolve({ dataUrl: ev.target.result, durationSec: dur, mimeType: file.type });
+        reader.onerror = () => reject(new Error('تعذر قراءة ملف الفيديو'));
+        reader.readAsDataURL(file);
+      };
+      vid.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        reject(new Error('تعذر قراءة بيانات الفيديو — جرب صيغة MP4 أو WebM'));
+      };
+      vid.src = objUrl;
+    });
+  }
+
+  // ==================== USER ACCOUNTS (ALL 4 INTERFACES AUTH GATE) ====================
+  const LS_USER_ACCOUNTS_KEY = 'siyanati_user_accounts_v1';
+
+  function getUserAccounts() {
+    try {
+      const raw = localStorage.getItem(LS_USER_ACCOUNTS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveUserAccounts(list) {
+    try {
+      localStorage.setItem(LS_USER_ACCOUNTS_KEY, JSON.stringify(Array.isArray(list) ? list : []));
+    } catch (e) {}
+  }
+
+  function normalizeUserIdentifier(val) {
+    const s = String(val || '').trim().toLowerCase();
+    if (!s) return '';
+    if (s.includes('@')) return s;
+    const digits = s.replace(/[^\d]/g, '');
+    return digits.length >= 7 ? digits : s;
+  }
+
+  async function hashUserPassword(password, salt) {
+    const Sec = global.SiyanatiSecurity;
+    if (Sec && typeof Sec.hashPassword === 'function') {
+      return await Sec.hashPassword(password, salt);
+    }
+    // Fallback SHA-256 via WebCrypto if security module unavailable
+    const enc = new TextEncoder().encode(String(salt) + ':' + String(password));
+    const buf = await crypto.subtle.digest('SHA-256', enc);
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function makeUserSalt() {
+    const Sec = global.SiyanatiSecurity;
+    if (Sec && typeof Sec.randomHex === 'function') return Sec.randomHex(16);
+    return 'u_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function findUserAccountByIdentifier(identifier) {
+    const norm = normalizeUserIdentifier(identifier);
+    if (!norm) return null;
+    const list = getUserAccounts();
+    return list.find((u) => {
+      const em = normalizeUserIdentifier(u.email);
+      const ph = normalizeUserIdentifier(u.phone);
+      const idf = normalizeUserIdentifier(u.identifier);
+      return (em && em === norm) || (ph && ph === norm) || (idf && idf === norm);
+    }) || null;
+  }
+
+  async function registerUserAccount(payload) {
+    const role = String((payload && payload.role) || 'customer').trim();
+    const name = String((payload && payload.name) || '').trim();
+    const email = String((payload && payload.email) || '').trim().toLowerCase();
+    const phone = String((payload && payload.phone) || '').trim();
+    const password = String((payload && payload.password) || '');
+    const shopCode = String((payload && payload.shopCode) || '').trim().toUpperCase();
+
+    if (!name || name.length < 2) {
+      return { ok: false, error: 'يرجى إدخال الاسم الكامل بشكل صحيح' };
+    }
+    const cleanPhoneDigits = phone.replace(/[^\d]/g, '');
+    const hasEmail = email.includes('@') && email.includes('.');
+    const hasPhone = cleanPhoneDigits.length >= 7;
+    if (!hasEmail && !hasPhone) {
+      return { ok: false, error: 'يرجى إدخال بريد إلكتروني صحيح أو رقم موبايل صالح' };
+    }
+    if (password.length < 6) {
+      return { ok: false, error: 'كلمة المرور يجب ألا تقل عن 6 أحرف أو أرقام' };
+    }
+    if (role === 'tech' && !shopCode) {
+      return { ok: false, error: 'يرجى إدخال كود المحل المعتمد للفني' };
+    }
+
+    const existing = (hasEmail && findUserAccountByIdentifier(email)) || (hasPhone && findUserAccountByIdentifier(phone));
+    if (existing) {
+      return { ok: false, error: 'هذا البريد الإلكتروني أو رقم الموبايل مسجّل بالفعل — يرجى اختيار «تسجيل الدخول»' };
+    }
+
+    const salt = makeUserSalt();
+    const passwordHash = await hashUserPassword(password, salt);
+    const nowIso = new Date().toISOString();
+    const user = {
+      id: 'usr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      role,
+      roles: [role],
+      name,
+      email,
+      phone,
+      identifier: hasEmail ? email : cleanPhoneDigits,
+      shopCode,
+      salt,
+      passwordHash,
+      createdAt: nowIso,
+      lastLoginAt: nowIso
+    };
+    const list = getUserAccounts();
+    list.unshift(user);
+    saveUserAccounts(list);
+    return { ok: true, user };
+  }
+
+  async function authenticateUserAccount(payload) {
+    const role = String((payload && payload.role) || 'customer').trim();
+    const identifier = String((payload && payload.identifier) || '').trim();
+    const password = String((payload && payload.password) || '');
+    const shopCode = String((payload && payload.shopCode) || '').trim().toUpperCase();
+
+    if (!identifier || !password) {
+      return { ok: false, error: 'يرجى إدخال البريد الإلكتروني أو رقم الموبايل وكلمة المرور' };
+    }
+    if (role === 'tech' && !shopCode) {
+      return { ok: false, error: 'يرجى إدخال كود المحل للدخول كورشة فني' };
+    }
+    const list = getUserAccounts();
+    const norm = normalizeUserIdentifier(identifier);
+    const idx = list.findIndex((u) => {
+      const em = normalizeUserIdentifier(u.email);
+      const ph = normalizeUserIdentifier(u.phone);
+      const idf = normalizeUserIdentifier(u.identifier);
+      return (em && em === norm) || (ph && ph === norm) || (idf && idf === norm);
+    });
+    if (idx < 0) {
+      return { ok: false, error: 'لا يوجد حساب مسجّل بهذه البيانات — يمكنك إنشاء حساب جديد الآن' };
+    }
+    const user = list[idx];
+    const hash = await hashUserPassword(password, user.salt || '');
+    const Sec = global.SiyanatiSecurity;
+    const matched = (Sec && typeof Sec.safeEqual === 'function')
+      ? Sec.safeEqual(hash, user.passwordHash || '')
+      : (hash === user.passwordHash);
+    if (!matched) {
+      return { ok: false, error: 'كلمة المرور غير صحيحة — يرجى المحاولة مرة أخرى' };
+    }
+
+    const roles = Array.isArray(user.roles) ? user.roles.slice() : [user.role || role];
+    if (!roles.includes(role)) roles.push(role);
+    const updated = Object.assign({}, user, {
+      roles,
+      lastRole: role,
+      shopCode: shopCode || user.shopCode || '',
+      lastLoginAt: new Date().toISOString()
+    });
+    list[idx] = updated;
+    saveUserAccounts(list);
+    return { ok: true, user: updated };
+  }
+
+  function deleteUserAccount(userId) {
+    const list = getUserAccounts().filter((u) => u.id !== userId);
+    saveUserAccounts(list);
+    return list;
+  }
+
   global.SiyanatiDB = {
     STATUSES,
     DEVICE_TYPES,
@@ -1439,8 +1775,21 @@
     deleteAd,
     nextAdCode,
     recordAdMetric,
+    getAdSchedule,
+    markAdDisplayed,
+    isAdDueNow,
     getActiveAdsForDisplay,
+    getDueAdsForDisplay,
     mergeCloudAds,
+    saveAdMedia,
+    getAdMedia,
+    deleteAdMedia,
+    readVideoFileWithDuration,
+    getUserAccounts,
+    findUserAccountByIdentifier,
+    registerUserAccount,
+    authenticateUserAccount,
+    deleteUserAccount,
     getInventory,
     saveInventoryItem,
     deleteInventoryItem,

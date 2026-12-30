@@ -200,6 +200,8 @@ rules_version = '2';
 //      - adCode: string (required, 2..24)
 //      - packageId: string (required, 2..32)
 //      - durationDays: int (required, 1..90)
+//      - maxDurationSec: number (optional, 5..60)
+//      - intervalMinutes: number (optional, 15..1440)
 //      - price: number (required, 0..10000000)
 //      - currency: string (optional, 1..16)
 //      - countryIso: string (optional, 2..10)
@@ -208,6 +210,9 @@ rules_version = '2';
 //      - advertiserEmail: string (optional, 0..100)
 //      - title: string (required, 1..80)
 //      - description: string (required, 1..200)
+//      - mediaType: string (optional, enum 'image'|'video')
+//      - videoUrl: string (optional, '' or http(s):// URL, 0..350)
+//      - promoCode: string (optional, 0..24)
 //      - ctaType: string (required, enum 'whatsapp'|'phone'|'url'|'shop')
 //      - ctaValue: string (required, 1..200)
 //      - ctaLabel: string (optional, 0..40)
@@ -235,9 +240,14 @@ rules_version = '2';
 //      - adCode: string (required, 2..24)
 //      - packageId: string (required, 2..32)
 //      - durationDays: int (required, 1..90)
+//      - maxDurationSec: number (optional, 5..60)
+//      - intervalMinutes: number (optional, 15..1440)
 //      - advertiserName: string (required, 1..80)
 //      - title: string (required, 1..80)
 //      - description: string (required, 1..200)
+//      - mediaType: string (optional, enum 'image'|'video')
+//      - videoUrl: string (optional, '' or http(s):// URL, 0..350)
+//      - promoCode: string (optional, 0..24)
 //      - ctaType: string (required, enum 'whatsapp'|'phone'|'url'|'shop')
 //      - ctaValue: string (required, 1..200)
 //      - ctaLabel: string (optional, 0..40)
@@ -388,6 +398,19 @@ service cloud.firestore {
              email.size() >= 5 &&
              email.size() <= 120 &&
              email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidOptionalMediaUrl(data, field, maxLen) {
+      return !(field in data) ||
+             data[field] == '' ||
+             (
+               data[field] is string &&
+               data[field].size() <= maxLen &&
+               (
+                 data[field].matches('^https://.*') ||
+                 data[field].matches('^http://.*')
+               )
+             );
     }
 
     function isValidString(val, minLen, maxLen) {
@@ -1146,6 +1169,8 @@ service cloud.firestore {
                'adCode',
                'packageId',
                'durationDays',
+               'maxDurationSec',
+               'intervalMinutes',
                'price',
                'currency',
                'countryIso',
@@ -1154,6 +1179,9 @@ service cloud.firestore {
                'advertiserEmail',
                'title',
                'description',
+               'mediaType',
+               'videoUrl',
+               'promoCode',
                'ctaType',
                'ctaValue',
                'ctaLabel',
@@ -1191,6 +1219,8 @@ service cloud.firestore {
              isValidString(data.adCode, 2, 24) &&
              isValidString(data.packageId, 2, 32) &&
              isValidInt(data.durationDays, 1, 90) &&
+             isValidOptionalNumber(data, 'maxDurationSec', 5, 60) &&
+             isValidOptionalNumber(data, 'intervalMinutes', 15, 1440) &&
              isValidNumber(data.price, 0, 10000000) &&
              isValidOptionalString(data, 'currency', 1, 16) &&
              isValidOptionalString(data, 'countryIso', 2, 10) &&
@@ -1199,6 +1229,9 @@ service cloud.firestore {
              isValidOptionalString(data, 'advertiserEmail', 0, 100) &&
              isValidString(data.title, 1, 80) &&
              isValidString(data.description, 1, 200) &&
+             (!('mediaType' in data) || data.mediaType in ['image', 'video']) &&
+             isValidOptionalMediaUrl(data, 'videoUrl', 350) &&
+             isValidOptionalString(data, 'promoCode', 0, 24) &&
              data.ctaType in ['whatsapp', 'phone', 'url', 'shop'] &&
              isValidString(data.ctaValue, 1, 200) &&
              isValidOptionalString(data, 'ctaLabel', 0, 40) &&
@@ -1224,9 +1257,14 @@ service cloud.firestore {
                'adCode',
                'packageId',
                'durationDays',
+               'maxDurationSec',
+               'intervalMinutes',
                'advertiserName',
                'title',
                'description',
+               'mediaType',
+               'videoUrl',
+               'promoCode',
                'ctaType',
                'ctaValue',
                'ctaLabel',
@@ -1256,9 +1294,14 @@ service cloud.firestore {
              isValidString(data.adCode, 2, 24) &&
              isValidString(data.packageId, 2, 32) &&
              isValidInt(data.durationDays, 1, 90) &&
+             isValidOptionalNumber(data, 'maxDurationSec', 5, 60) &&
+             isValidOptionalNumber(data, 'intervalMinutes', 15, 1440) &&
              isValidString(data.advertiserName, 1, 80) &&
              isValidString(data.title, 1, 80) &&
              isValidString(data.description, 1, 200) &&
+             (!('mediaType' in data) || data.mediaType in ['image', 'video']) &&
+             isValidOptionalMediaUrl(data, 'videoUrl', 350) &&
+             isValidOptionalString(data, 'promoCode', 0, 24) &&
              data.ctaType in ['whatsapp', 'phone', 'url', 'shop'] &&
              isValidString(data.ctaValue, 1, 200) &&
              isValidOptionalString(data, 'ctaLabel', 0, 40) &&

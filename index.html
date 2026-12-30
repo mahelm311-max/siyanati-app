@@ -14,12 +14,17 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./css/styles.css?v=9.2">
+  <link rel="stylesheet" href="./css/styles.css?v=10">
   <script>
     (function () {
       try {
         var t = localStorage.getItem('siyanati_theme');
         if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+        var l = localStorage.getItem('siyanati_lang');
+        if (l === 'en') {
+          document.documentElement.setAttribute('lang', 'en');
+          document.documentElement.setAttribute('dir', 'ltr');
+        }
       } catch (e) {}
     })();
   </script>
@@ -36,6 +41,7 @@
         </div>
       </div>
       <div class="header-actions">
+        <button id="btn-lang-toggle" class="icon-pill lang-pill" onclick="SiyanatiApp.toggleLanguage()" title="تغيير اللغة / Switch Language" aria-label="Switch Language">EN</button>
         <button id="btn-theme-toggle" class="icon-pill" onclick="SiyanatiApp.toggleTheme()" title="تبديل المظهر الفاتح / الداكن" aria-label="تبديل المظهر">
           <svg class="theme-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         </button>
@@ -82,8 +88,8 @@
   <!-- Receipt Preview Modal -->
   <div id="receipt-modal" class="modal-backdrop" onclick="if(event.target===this) SiyanatiApp.closeReceiptModal()"></div>
 
-  <!-- Floating Sponsored Ads Widget (Bottom-Left) -->
-  <aside id="sponsored-ad-slot" class="sponsored-ad-slot" aria-label="الإعلانات الممولة"></aside>
+  <!-- Permanent Floating Sponsored Ads Widget (Bottom-Left) -->
+  <aside id="sponsored-ad-slot" class="sponsored-ad-slot" aria-label="Sponsored Ads"></aside>
 
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -91,14 +97,15 @@
   <!-- Dedicated Print Container (Visible only during print) -->
   <div id="print-area" class="print-area"></div>
 
-  <script src="./js/security.js?v=9.2"></script>
-  <script src="./js/db.js?v=9.2"></script>
-  <script src="./js/firebase-config.js?v=9.2"></script>
-  <script src="./js/firebase-sync.js?v=9.2"></script>
-  <script src="./js/qr.js?v=9.2"></script>
-  <script src="./js/pattern.js?v=9.2"></script>
-  <script src="./js/signature.js?v=9.2"></script>
-  <script src="./js/receipt.js?v=9.2"></script>
-  <script src="./js/app.js?v=9.2"></script>
+  <script src="./js/i18n.js?v=10"></script>
+  <script src="./js/security.js?v=10"></script>
+  <script src="./js/db.js?v=10"></script>
+  <script src="./js/firebase-config.js?v=10"></script>
+  <script src="./js/firebase-sync.js?v=10"></script>
+  <script src="./js/qr.js?v=10"></script>
+  <script src="./js/pattern.js?v=10"></script>
+  <script src="./js/signature.js?v=10"></script>
+  <script src="./js/receipt.js?v=10"></script>
+  <script src="./js/app.js?v=10"></script>
 </body>
 </html>

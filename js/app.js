@@ -4,6 +4,7 @@
   const DB = global.SiyanatiDB;
   const Cloud = global.SiyanatiCloud;
   const Security = global.SiyanatiSecurity;
+  const I18n = global.SiyanatiI18n;
   const Receipt = global.SiyanatiReceipt;
   const Pattern = global.SiyanatiPattern;
   const Signature = global.SiyanatiSignature;
@@ -80,9 +81,14 @@
     activePatternCtrl: null,
     activeDetailId: null,
     receiptFormat: 'thermal',
+    authUser: null,
     onboarding: {
-      active: false,
-      step: 'welcome', // welcome | shop_phone | shop_setup | shop_plan | tech_login
+      active: true,
+      step: 'welcome', // welcome | role_auth | shop_phone | shop_setup | shop_plan | tech_login
+      authRole: '', // owner | tech | customer | advertiser
+      authMode: 'login', // login | register
+      authShowPass: false,
+      authError: '',
       phone: '',
       shopName: '',
       address: '',
@@ -100,6 +106,7 @@
       subTab: 'create', // create | track
       selectedPkg: 'featured_7d',
       countryIso: DB.detectCountryOffline(),
+      mediaType: 'image', // image | video
       ctaType: 'whatsapp',
       targetCountry: 'ALL',
       targetAudience: 'all',
@@ -110,16 +117,23 @@
       draftEmail: '',
       draftCtaValue: '',
       draftCtaLabel: '',
+      draftPromoCode: '',
       draftPaymentMethod: '',
       draftPaymentRef: '',
       draftImage: '',
+      draftVideoData: '',
+      draftVideoMime: '',
+      draftVideoDur: 0,
+      draftVideoUrl: '',
       draftReceiptImage: '',
       lastSubmittedAd: null,
       trackQuery: ''
     },
     adWidget: {
-      index: 0,
-      minimized: false
+      currentAdId: '',
+      remainingSec: 0,
+      totalSec: 0,
+      muted: true
     },
     admin: {
       view: 'closed', // closed | login | verify | dashboard
@@ -311,7 +325,7 @@
   function showToast(msg, type) {
     const el = document.getElementById('toast');
     if (!el) return;
-    el.textContent = msg;
+    el.textContent = (I18n && typeof I18n.t === 'function') ? I18n.t(msg) : msg;
     el.className = 'toast show ' + (type || 'info');
     clearTimeout(el._timer);
     el._timer = setTimeout(() => {
@@ -360,6 +374,12 @@
     const brandTitleEl = document.getElementById('header-brand-title');
     const roleBtn = document.getElementById('btn-role-toggle');
     const portalBtn = document.getElementById('btn-portal-toggle');
+    const langBtn = document.getElementById('btn-lang-toggle');
+    const isEn = Boolean(I18n && I18n.isEn());
+
+    if (langBtn) {
+      langBtn.textContent = isEn ? 'عربي' : 'EN';
+    }
 
     if (state.onboarding.active || state.admin.view !== 'closed') {
       if (header) header.style.display = 'none';
@@ -368,26 +388,27 @@
     }
     if (header) header.style.display = 'flex';
 
+    const brandWord = isEn ? 'Siyanati' : 'صيانتي';
     if (brandTitleEl && state.settings) {
       const effPlan = getEffectivePlan();
       if (effPlan === 'center') {
-        brandTitleEl.innerHTML = 'صيانتي <span class="brand-ultra">ULTRA</span>';
+        brandTitleEl.innerHTML = `${brandWord} <span class="brand-ultra">ULTRA</span>`;
       } else if (effPlan === 'shop') {
-        brandTitleEl.innerHTML = 'صيانتي <span class="brand-pro">PRO</span>';
+        brandTitleEl.innerHTML = `${brandWord} <span class="brand-pro">PRO</span>`;
       } else {
-        brandTitleEl.textContent = 'صيانتي';
+        brandTitleEl.textContent = brandWord;
       }
     }
 
     if (shopEl && state.settings) {
-      shopEl.textContent = state.settings.shopName || 'صيانتي';
+      shopEl.textContent = state.settings.shopName || brandWord;
     }
     if (roleBtn) {
       if (state.role === 'owner') {
-        roleBtn.innerHTML = '<span class="dot owner"></span> المدير';
+        roleBtn.innerHTML = `<span class="dot owner"></span> ${isEn ? 'Owner' : 'المدير'}`;
         roleBtn.className = 'role-pill owner';
       } else {
-        roleBtn.innerHTML = '<span class="dot tech"></span> الفني';
+        roleBtn.innerHTML = `<span class="dot tech"></span> ${isEn ? 'Tech' : 'الفني'}`;
         roleBtn.className = 'role-pill tech';
       }
     }
@@ -395,24 +416,38 @@
     if (nav) nav.style.display = (state.tab === 'portal' || state.tab === 'ads') ? 'none' : 'flex';
     if (portalBtn) {
       if (state.tab === 'portal') {
-        portalBtn.textContent = state.settings && state.settings.shopName ? 'رجوع للمحل' : 'الرئيسية';
+        portalBtn.textContent = state.settings && state.settings.shopName
+          ? (isEn ? 'Back to Shop' : 'رجوع للمحل')
+          : (isEn ? 'Home' : 'الرئيسية');
         portalBtn.classList.add('active');
         portalBtn.setAttribute('onclick', state.settings && state.settings.shopName ? "SiyanatiApp.setTab('home')" : "SiyanatiApp.replayOnboarding()");
       } else if (state.tab === 'ads') {
-        portalBtn.textContent = state.adPortal.fromOnboarding ? 'العودة للرئيسية' : 'رجوع للتطبيق';
+        portalBtn.textContent = state.adPortal.fromOnboarding
+          ? (isEn ? 'Back to Home' : 'العودة للرئيسية')
+          : (isEn ? 'Back to App' : 'رجوع للتطبيق');
         portalBtn.classList.add('active');
         portalBtn.setAttribute('onclick', "SiyanatiApp.closeAdPortal()");
       } else {
-        portalBtn.textContent = 'شاشة العميل';
+        portalBtn.textContent = isEn ? 'Customer View' : 'شاشة العميل';
         portalBtn.classList.remove('active');
         portalBtn.setAttribute('onclick', "SiyanatiApp.openCustomerPortal()");
       }
     }
     if (roleBtn) roleBtn.style.display = (state.tab === 'portal' || state.tab === 'ads') ? 'none' : 'flex';
 
+    const navLabels = {
+      home: isEn ? 'Devices' : 'الأجهزة',
+      customers: isEn ? 'Warranty' : 'الضمان',
+      new: isEn ? 'Intake' : 'استلام',
+      finance: isEn ? 'Finance' : 'الأرباح',
+      settings: isEn ? 'Settings' : 'الإعدادات'
+    };
+
     document.querySelectorAll('.nav-btn').forEach((btn) => {
       const t = btn.getAttribute('data-tab');
       btn.classList.toggle('active', t === state.tab);
+      const sp = btn.querySelector('span');
+      if (sp && navLabels[t]) sp.textContent = navLabels[t];
       if (t === 'finance') {
         btn.style.display = state.role === 'tech' ? 'none' : 'flex';
       }
@@ -2312,6 +2347,7 @@
     `;
 
     modal.classList.add('open');
+    if (I18n) I18n.applyToDom(modal);
 
     if (t.lockType === 'pattern' && t.lockPattern && t.lockPattern.length) {
       const c = document.getElementById('detail-pattern-canvas');
@@ -3134,9 +3170,10 @@
       </div>
     `;
     modal.classList.add('open');
+    if (I18n) I18n.applyToDom(modal);
   }
 
-  // ==================== SPONSORED ADS WIDGET (BOTTOM-LEFT) ====================
+  // ==================== PERMANENT SPONSORED ADS DISPLAY (BOTTOM-LEFT) ====================
   function getCurrentAudienceForAds() {
     if (state.onboarding.active) return 'all';
     if (state.tab === 'portal') return 'customers';
@@ -3150,104 +3187,312 @@
     return { overdue: false, text: `مضى ${mins} د — متبقي ${rem} د من مهلة الساعة` };
   }
 
+  function formatSecTimer(sec) {
+    const s = Math.max(0, Math.ceil(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+  }
+
+  function hydrateAdVideos(root) {
+    const container = root || document;
+    container.querySelectorAll('video[data-ad-media-id]').forEach((vid) => {
+      if (vid.getAttribute('data-loaded') === '1') return;
+      const mediaId = vid.getAttribute('data-ad-media-id');
+      if (!mediaId) return;
+      vid.setAttribute('data-loaded', '1');
+      DB.getAdMedia(mediaId).then((dataUrl) => {
+        if (dataUrl && vid.isConnected) {
+          vid.src = dataUrl;
+          vid.play().catch(() => {});
+        }
+      }).catch(() => {});
+    });
+  }
+
+  function pickNextDueAd() {
+    const countryIso = (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
+    const audience = getCurrentAudienceForAds();
+    const dueAds = DB.getDueAdsForDisplay(countryIso, audience);
+    if (!dueAds.length) {
+      state.adWidget.currentAdId = '';
+      state.adWidget.remainingSec = 0;
+      state.adWidget.totalSec = 0;
+      return null;
+    }
+    const nextAd = dueAds[0];
+    const pkg = DB.getAdPackage(nextAd.packageId);
+    const slotSec = Number(nextAd.maxDurationSec) || pkg.maxDurationSec || 15;
+    state.adWidget.currentAdId = nextAd.id;
+    state.adWidget.totalSec = slotSec;
+    state.adWidget.remainingSec = slotSec;
+    DB.recordAdMetric(nextAd.id, 'impressions');
+    return nextAd;
+  }
+
+  function tickSponsoredAdPlayback() {
+    if (!state.settings || state.admin.view !== 'closed' || state.tab === 'ads') return;
+    const aw = state.adWidget;
+    if (aw.currentAdId && aw.remainingSec > 0) {
+      aw.remainingSec = Math.max(0, aw.remainingSec - 1);
+      const tEl = document.getElementById('ad-slot-timer');
+      const bEl = document.getElementById('ad-slot-progress');
+      if (tEl) tEl.textContent = formatSecTimer(aw.remainingSec);
+      if (bEl && aw.totalSec > 0) {
+        bEl.style.width = Math.max(0, Math.min(100, (aw.remainingSec / aw.totalSec) * 100)) + '%';
+      }
+      if (aw.remainingSec <= 0) {
+        // Finished this ad's exact duration (15s / 30s / 60s) -> start its repeat cooldown (2h / 1.5h / 1h)
+        DB.markAdDisplayed(aw.currentAdId);
+        aw.currentAdId = '';
+        aw.totalSec = 0;
+        renderSponsoredAdWidget();
+      }
+    } else {
+      // Check if an approved ad has just become due
+      const countryIso = (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
+      const due = DB.getDueAdsForDisplay(countryIso, getCurrentAudienceForAds());
+      if (due.length) {
+        renderSponsoredAdWidget();
+      }
+    }
+  }
+
+  const LS_AD_POS_KEY = 'siyanati_ad_pos_v1';
+
+  function getSavedAdWidgetPosition() {
+    try {
+      const raw = localStorage.getItem(LS_AD_POS_KEY);
+      if (!raw) return null;
+      const p = JSON.parse(raw);
+      if (p && Number.isFinite(p.left) && Number.isFinite(p.top)) return p;
+    } catch (e) {}
+    return null;
+  }
+
+  function saveAdWidgetPosition(left, top) {
+    try {
+      localStorage.setItem(LS_AD_POS_KEY, JSON.stringify({ left: Math.round(left), top: Math.round(top) }));
+    } catch (e) {}
+  }
+
+  function clampAdWidgetPosition(slot, left, top) {
+    const w = slot.offsetWidth || 225;
+    const h = slot.offsetHeight || 110;
+    const maxL = Math.max(8, window.innerWidth - w - 8);
+    const maxT = Math.max(8, window.innerHeight - h - 8);
+    return {
+      left: Math.max(8, Math.min(maxL, left)),
+      top: Math.max(8, Math.min(maxT, top))
+    };
+  }
+
+  function applySavedAdWidgetPosition(slot) {
+    if (!slot || slot.classList.contains('hidden')) return;
+    const saved = getSavedAdWidgetPosition();
+    if (!saved) {
+      slot.style.left = '';
+      slot.style.top = '';
+      slot.style.right = '';
+      slot.style.bottom = '';
+      slot.classList.remove('has-custom-pos');
+      return;
+    }
+    const clamped = clampAdWidgetPosition(slot, saved.left, saved.top);
+    slot.style.left = clamped.left + 'px';
+    slot.style.top = clamped.top + 'px';
+    slot.style.right = 'auto';
+    slot.style.bottom = 'auto';
+    slot.classList.add('has-custom-pos');
+  }
+
+  function initAdWidgetDragging(slot) {
+    if (!slot || slot._dragBound) return;
+    slot._dragBound = true;
+    let dragging = false;
+    let offsetX = 0;
+    let offsetY = 0;
+    let pointerId = null;
+
+    slot.addEventListener('pointerdown', (ev) => {
+      const handle = ev.target && ev.target.closest ? ev.target.closest('.ad-drag-handle') : null;
+      if (!handle) return;
+      if (ev.target.closest && ev.target.closest('.ad-pos-reset')) return;
+      ev.preventDefault();
+      const rect = slot.getBoundingClientRect();
+      dragging = true;
+      pointerId = ev.pointerId;
+      offsetX = ev.clientX - rect.left;
+      offsetY = ev.clientY - rect.top;
+      slot.classList.add('is-dragging');
+      slot.style.left = rect.left + 'px';
+      slot.style.top = rect.top + 'px';
+      slot.style.right = 'auto';
+      slot.style.bottom = 'auto';
+      try { slot.setPointerCapture(pointerId); } catch (e) {}
+    });
+
+    slot.addEventListener('pointermove', (ev) => {
+      if (!dragging || (pointerId !== null && ev.pointerId !== pointerId)) return;
+      ev.preventDefault();
+      const clamped = clampAdWidgetPosition(slot, ev.clientX - offsetX, ev.clientY - offsetY);
+      slot.style.left = clamped.left + 'px';
+      slot.style.top = clamped.top + 'px';
+      slot.classList.add('has-custom-pos');
+    });
+
+    const endDrag = (ev) => {
+      if (!dragging) return;
+      dragging = false;
+      slot.classList.remove('is-dragging');
+      const rect = slot.getBoundingClientRect();
+      const clamped = clampAdWidgetPosition(slot, rect.left, rect.top);
+      slot.style.left = clamped.left + 'px';
+      slot.style.top = clamped.top + 'px';
+      saveAdWidgetPosition(clamped.left, clamped.top);
+      if (pointerId !== null) {
+        try { slot.releasePointerCapture(pointerId); } catch (e) {}
+        pointerId = null;
+      }
+    };
+
+    slot.addEventListener('pointerup', endDrag);
+    slot.addEventListener('pointercancel', endDrag);
+  }
+
   function renderSponsoredAdWidget() {
     const slot = document.getElementById('sponsored-ad-slot');
     if (!slot) return;
+    initAdWidgetDragging(slot);
 
-    // Hide inside Developer Console or Ad Creation Portal
+    // Hide ONLY inside Developer Console or Ad Creation Portal (always visible on all other screens!)
     if (!state.settings || state.admin.view !== 'closed' || state.tab === 'ads') {
       slot.innerHTML = '';
       slot.className = 'sponsored-ad-slot hidden';
       return;
     }
 
+    const isEn = Boolean(I18n && I18n.isEn());
     const navHidden = state.onboarding.active || state.tab === 'portal';
-    slot.className = 'sponsored-ad-slot' + (navHidden ? ' no-bottom-nav' : '') + (state.adWidget.minimized ? ' minimized' : '');
+    slot.className = 'sponsored-ad-slot' + (navHidden ? ' no-bottom-nav' : '');
 
-    if (state.adWidget.minimized) {
-      slot.innerHTML = `
-        <button type="button" class="ad-mini-pill" onclick="SiyanatiApp.toggleAdWidget(false)" title="عرض الإعلانات الممولة">
-          <span>📢</span>
-          <span>إعلانات</span>
-        </button>
-      `;
-      return;
-    }
+    const dragHandleHtml = `
+      <div class="ad-drag-handle" title="${isEn ? 'Drag to move anywhere on screen' : 'اسحب لتحريك شاشة الإعلانات في أي مكان بالشاشة'}">
+        <span class="ad-drag-grip">⠿</span>
+        <span class="ad-drag-hint">${isEn ? 'Drag to move' : 'اسحب للتحريك'}</span>
+        <button type="button" class="ad-pos-reset" onclick="event.stopPropagation(); SiyanatiApp.resetAdWidgetPosition()" title="${isEn ? 'Reset to default position' : 'إرجاع للمكان الافتراضي'}">↺</button>
+      </div>
+    `;
 
     const countryIso = (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
     const audience = getCurrentAudienceForAds();
     const activeAds = DB.getActiveAdsForDisplay(countryIso, audience);
 
-    if (!activeAds.length) {
+    let ad = null;
+    if (state.adWidget.currentAdId && state.adWidget.remainingSec > 0) {
+      ad = activeAds.find((a) => a.id === state.adWidget.currentAdId) || null;
+      if (!ad) {
+        state.adWidget.currentAdId = '';
+        state.adWidget.remainingSec = 0;
+      }
+    }
+    if (!ad) {
+      ad = pickNextDueAd();
+    }
+
+    // ALWAYS VISIBLE: When no approved ad is currently playing/due -> clearly display "No Ads" in English!
+    if (!ad) {
+      slot.setAttribute('data-rendered-ad', 'none');
       slot.innerHTML = `
-        <div class="sponsored-ad-card ad-cta-placeholder">
-          <div class="ad-card-top">
-            <span class="ad-badge-pill">📢 مساحة إعلانية</span>
-            <button type="button" class="ad-min-btn" onclick="SiyanatiApp.toggleAdWidget(true)" aria-label="تصغير">−</button>
-          </div>
-          <div class="ad-placeholder-title">أعلن لنشاطك هنا</div>
-          <div class="ad-placeholder-desc">اوصل لآلاف العملاء وأصحاب مراكز الصيانة بباقات مرنة ومراجعة خلال ساعة.</div>
-          <button type="button" class="ad-cta-btn primary" onclick="SiyanatiApp.openAdPortal(${state.onboarding.active ? 'true' : 'false'})">🚀 ابدأ إعلانك الآن</button>
+        <div class="sponsored-ad-card ad-no-ads-card">
+          ${dragHandleHtml}
+          <div class="ad-no-ads-badge">AD SPACE</div>
+          <div class="ad-no-ads-text" dir="ltr">No Ads</div>
+          <button type="button" class="ad-advertise-link" onclick="SiyanatiApp.openAdPortal(${state.onboarding.active ? 'true' : 'false'})">${isEn ? '📢 Advertise Here' : '📢 أعلن معنا هنا'}</button>
         </div>
       `;
+      applySavedAdWidgetPosition(slot);
       return;
     }
 
-    const idx = state.adWidget.index % activeAds.length;
-    const ad = activeAds[idx];
+    // Avoid recreating video DOM if the same ad is already rendered
+    if (slot.getAttribute('data-rendered-ad') === ad.id && slot.querySelector('.sponsored-ad-card')) {
+      applySavedAdWidgetPosition(slot);
+      return;
+    }
+    slot.setAttribute('data-rendered-ad', ad.id);
+
     const pkg = DB.getAdPackage(ad.packageId);
     const ctaDef = DB.AD_CTA_TYPES.find((c) => c.id === ad.ctaType) || DB.AD_CTA_TYPES[0];
-    const btnText = ad.ctaLabel || ctaDef.btnText;
+    const btnText = ad.ctaLabel || (isEn ? ctaDef.btnTextEn : ctaDef.btnText);
+    const badgeText = isEn ? (pkg.badgeEn || 'Sponsored') : (pkg.badge || 'إعلان ممول');
     const tierClass = ad.packageId === 'vip_30d' ? 'tier-vip' : (ad.packageId === 'featured_7d' ? 'tier-featured' : 'tier-starter');
+    const pct = state.adWidget.totalSec > 0 ? Math.round((state.adWidget.remainingSec / state.adWidget.totalSec) * 100) : 100;
+    const isVideo = ad.mediaType === 'video' && (ad.videoMediaId || ad.videoUrl);
 
-    // Record impression once per render rotation cycle
-    if (slot.getAttribute('data-last-ad-id') !== ad.id) {
-      slot.setAttribute('data-last-ad-id', ad.id);
-      DB.recordAdMetric(ad.id, 'impressions');
+    let mediaHtml = '';
+    if (isVideo) {
+      mediaHtml = `
+        <div class="ad-thumb-wrap ad-video-wrap">
+          <video class="ad-video-el" ${ad.videoUrl ? `src="${esc(ad.videoUrl)}"` : ''} ${ad.videoMediaId ? `data-ad-media-id="${esc(ad.videoMediaId)}"` : ''} autoplay loop playsinline ${state.adWidget.muted ? 'muted' : ''}></video>
+          <button type="button" class="ad-mute-btn" onclick="SiyanatiApp.toggleAdMute()" title="Sound">${state.adWidget.muted ? '🔇' : '🔊'}</button>
+        </div>
+      `;
+    } else if (ad.image) {
+      mediaHtml = `<div class="ad-thumb-wrap"><img src="${ad.image}" alt="${esc(ad.title)}"></div>`;
     }
 
     slot.innerHTML = `
       <div class="sponsored-ad-card ${tierClass}">
+        ${dragHandleHtml}
         <div class="ad-card-top">
-          <span class="ad-badge-pill">${esc(pkg.badge || 'إعلان ممول')}</span>
-          <div class="ad-top-controls">
-            ${activeAds.length > 1 ? `<span class="ad-rot-count" dir="ltr">${idx + 1}/${activeAds.length}</span>` : ''}
-            ${activeAds.length > 1 ? `<button type="button" class="ad-min-btn" onclick="SiyanatiApp.nextSponsoredAd()" title="الإعلان التالي">‹</button>` : ''}
-            <button type="button" class="ad-min-btn" onclick="SiyanatiApp.toggleAdWidget(true)" aria-label="تصغير">−</button>
-          </div>
+          <span class="ad-badge-pill">${esc(badgeText)}</span>
+          <span class="ad-timer-pill" id="ad-slot-timer" dir="ltr">${formatSecTimer(state.adWidget.remainingSec)}</span>
         </div>
-        ${ad.image ? `<div class="ad-thumb-wrap"><img src="${ad.image}" alt="${esc(ad.title)}"></div>` : ''}
+        <div class="ad-slot-bar"><div class="ad-slot-bar-fill" id="ad-slot-progress" style="width:${pct}%"></div></div>
+        ${mediaHtml}
         <div class="ad-card-title">${esc(ad.title)}</div>
         <div class="ad-card-desc">${esc(ad.description)}</div>
-        <div class="ad-card-sponsor">بواسطة: ${esc(ad.advertiserName)}</div>
+        ${ad.packageId === 'vip_30d' && ad.promoCode ? `
+          <button type="button" class="ad-vip-promo-pill" onclick="SiyanatiApp.copyText('${esc(ad.promoCode)}')" title="نسخ كود الخصم">
+            🎟️ ${isEn ? 'Code:' : 'كود الخصم:'} <strong dir="ltr">${esc(ad.promoCode)}</strong> 📋
+          </button>
+        ` : ''}
+        <div class="ad-card-sponsor">${isEn ? 'By:' : 'بواسطة:'} ${esc(ad.advertiserName)}</div>
         <button type="button" class="ad-cta-btn" onclick="SiyanatiApp.onSponsoredAdClick('${esc(ad.id)}')">${esc(btnText)}</button>
-        <button type="button" class="ad-advertise-link" onclick="SiyanatiApp.openAdPortal(${state.onboarding.active ? 'true' : 'false'})">📢 أعلن معنا هنا</button>
+        <button type="button" class="ad-advertise-link" onclick="SiyanatiApp.openAdPortal(${state.onboarding.active ? 'true' : 'false'})">${isEn ? '📢 Advertise Here' : '📢 أعلن معنا هنا'}</button>
       </div>
     `;
+    hydrateAdVideos(slot);
+    applySavedAdWidgetPosition(slot);
   }
 
-  // ==================== SELF-SERVICE ADVERTISING PORTAL ====================
+  // ==================== SELF-SERVICE ADVERTISING PORTAL (IMAGE + VIDEO + INTERVALS) ====================
   function renderAdPortal() {
     const ap = state.adPortal;
+    const isEn = Boolean(I18n && I18n.isEn());
     const countryIso = ap.countryIso || (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
     const prof = DB.getCountryProfile(countryIso);
     const selectedPricing = DB.getAdPackagePrice(ap.selectedPkg, countryIso);
+    const selPkg = selectedPricing.pkg;
     const ctaDef = DB.AD_CTA_TYPES.find((c) => c.id === ap.ctaType) || DB.AD_CTA_TYPES[0];
     const payMethods = prof.paymentDetails || [];
 
-    const previewTitle = ap.draftTitle.trim() || 'عنوان إعلانك الجذاب يظهر هنا';
-    const previewDesc = ap.draftText.trim() || 'اكتب وصفاً مختصراً لعرضك أو خدمتك ليظهر بوضوح في ركن الإعلانات أسفل يسار الشاشة.';
-    const previewSponsor = ap.draftAdvertiser.trim() || 'اسم محلك أو شركتك';
-    const previewBtn = ap.draftCtaLabel.trim() || ctaDef.btnText;
+    const previewTitle = ap.draftTitle.trim() || (isEn ? 'Your Catchy Ad Headline Here' : 'عنوان إعلانك الجذاب يظهر هنا');
+    const previewDesc = ap.draftText.trim() || (isEn ? 'Write a short offer description to appear in the permanent bottom-left ad box.' : 'اكتب وصفاً مختصراً لعرضك أو خدمتك ليظهر بوضوح في شاشة الإعلانات الدائمة أسفل يسار الشاشة.');
+    const previewSponsor = ap.draftAdvertiser.trim() || (isEn ? 'Your Shop or Company' : 'اسم محلك أو شركتك');
+    const previewBtn = ap.draftCtaLabel.trim() || (isEn ? ctaDef.btnTextEn : ctaDef.btnText);
     const previewTier = ap.selectedPkg === 'vip_30d' ? 'tier-vip' : (ap.selectedPkg === 'featured_7d' ? 'tier-featured' : 'tier-starter');
+    const isVip = ap.selectedPkg === 'vip_30d';
+    const isVideoMode = ap.mediaType === 'video';
+    const previewVideoSrc = ap.draftVideoData || ap.draftVideoUrl || '';
 
-    // Track tab results
     const tq = String(ap.trackQuery || '').trim().toLowerCase();
     const allAds = DB.getAds();
     const trackedAds = tq
       ? allAds.filter((a) =>
           String(a.adCode || '').toLowerCase() === tq ||
-          String(a.advertiserPhone || '').replace(/[^\d]/g, '').endsWith(tq.replace(/[^\d]/g, '')) && tq.replace(/[^\d]/g, '').length >= 6
+          (String(a.advertiserPhone || '').replace(/[^\d]/g, '').endsWith(tq.replace(/[^\d]/g, '')) && tq.replace(/[^\d]/g, '').length >= 6)
         )
       : [];
 
@@ -3264,7 +3509,7 @@
         <div class="ad-portal-hero">
           <div class="ad-hero-badge">📢 منصة صيانتي للإعلانات الممولة</div>
           <h2>أطلق إعلانك الممول داخل تطبيق صيانتي في دقائق</h2>
-          <p>اعرض متجرك، منتجاتك، قطع الغيار، أو خدماتك أمام آلاف العملاء وأصحاب مراكز الصيانة والفنيين في نافذة الإعلانات المخصصة أسفل يسار الشاشة.</p>
+          <p>اعرض متجرك، منتجاتك، قطع الغيار، أو خدماتك (بصورة أو فيديو) أمام آلاف العملاء وأصحاب مراكز الصيانة في نافذة الإعلانات الدائمة أسفل يسار الشاشة.</p>
           <div class="ad-sla-formal-banner">
             <div class="ad-sla-icon">⚖️</div>
             <div>
@@ -3288,7 +3533,7 @@
             <div class="section-title">متابعة حالة طلب الإعلان والإحصائيات</div>
             <p class="muted-note">أدخل الكود المرجعي للإعلان (مثل <strong dir="ltr">AD-1001</strong>) أو رقم الموبايل المسجل في الطلب.</p>
             <div class="comm-pct-row">
-              <input type="text" id="ad-track-input" class="search-input" dir="ltr" placeholder="AD-1001 أو رقم الموبايل" value="${esc(ap.trackQuery)}" oninput="SiyanatiApp.adSetTrackQuery(this.value)">
+              <input type="text" id="ad-track-input" class="search-input" dir="ltr" placeholder="AD-1001" value="${esc(ap.trackQuery)}" oninput="SiyanatiApp.adSetTrackQuery(this.value)">
               <button type="button" class="btn btn-primary" onclick="SiyanatiApp.adRefreshTrack()">بحث</button>
             </div>
           </div>
@@ -3308,27 +3553,31 @@
             const st = adStatusBadge[ad.status] || adStatusBadge.pending;
             const pkg = DB.getAdPackage(ad.packageId);
             const sla = ad.status === 'pending' ? formatSlaElapsedAr(ad.createdAt) : null;
+            const imps = Number(ad.impressions) || 0;
+            const clicks = Number(ad.clicks) || 0;
+            const ctr = imps > 0 ? ((clicks / imps) * 100).toFixed(1) : '0.0';
             return `
               <div class="card-block ad-track-card">
                 <div class="ticket-card-head">
                   <div>
                     <div class="ticket-model">${esc(ad.title)} <span class="brand-pro" dir="ltr">${esc(ad.adCode)}</span></div>
-                    <div class="ticket-sub">${esc(ad.advertiserName)} • ${esc(pkg.name)} (${pkg.durationDays} أيام)</div>
+                    <div class="ticket-sub">${esc(ad.advertiserName)} • ${esc(isEn ? pkg.nameEn : pkg.name)} (${pkg.maxDurationSec}s • ${esc(isEn ? pkg.intervalLabelEn : pkg.intervalLabel)})</div>
                   </div>
                   <span class="status-badge" style="color:${st.color};background:${st.bg}">${st.label}</span>
                 </div>
                 ${sla ? `<div class="ad-sla-chip ${sla.overdue ? 'warn' : ''}">⏱️ ${esc(sla.text)}</div>` : ''}
                 ${ad.status === 'approved' ? `
                   <div class="ticket-meta-pills mt-10">
-                    <span class="mini-pill ok">👁️ المشاهدات: ${Number(ad.impressions) || 0}</span>
-                    <span class="mini-pill ok">👆 النقرات: ${Number(ad.clicks) || 0}</span>
-                    ${ad.expiresAt ? `<span class="mini-pill">📅 ينتهي: ${esc(Receipt.formatDateAr(ad.expiresAt))}</span>` : ''}
+                    <span class="mini-pill ok">👁️ ${imps}</span>
+                    <span class="mini-pill ok">👆 ${clicks}</span>
+                    ${ad.packageId === 'vip_30d' ? `<span class="mini-pill warn">📈 CTR: ${ctr}%</span>` : ''}
+                    ${ad.expiresAt ? `<span class="mini-pill">📅 ${esc(Receipt.formatDateAr(ad.expiresAt))}</span>` : ''}
                   </div>
                 ` : ''}
                 ${ad.status === 'rejected' ? `
                   <div class="approval-proof rejected mt-10">
                     <strong>قرار الإدارة (سبب الرفض):</strong>
-                    <div class="exp-meta">${esc(ad.reviewNote || 'لم يتوافق الإعلان مع سياسة النشر الخاصة بالمنصة. يرجى التواصل مع الإدارة للمراجعة أو استرداد المبلغ.')}</div>
+                    <div class="exp-meta">${esc(ad.reviewNote || 'لم يتوافق الإعلان مع سياسة النشر الخاصة بالمنصة.')}</div>
                   </div>
                 ` : ''}
               </div>
@@ -3345,6 +3594,8 @@
             </p>
             <div class="detail-box">
               <div class="detail-row"><span>الباقة المختارة:</span><strong>${esc(DB.getAdPackage(ap.lastSubmittedAd.packageId).name)} (${ap.lastSubmittedAd.durationDays} أيام)</strong></div>
+              <div class="detail-row"><span>مدة الإعلان وتكراره:</span><strong>${ap.lastSubmittedAd.maxDurationSec} ثانية • ${esc(DB.getAdPackage(ap.lastSubmittedAd.packageId).intervalLabel)}</strong></div>
+              <div class="detail-row"><span>نوع الوسائط:</span><strong>${ap.lastSubmittedAd.mediaType === 'video' ? '🎬 فيديو إعلاني' : '🖼️ صورة إعلانية'}</strong></div>
               <div class="detail-row"><span>قيمة الباقة:</span><strong>${esc(Receipt.formatMoney(ap.lastSubmittedAd.price, ap.lastSubmittedAd.currency))}</strong></div>
               <div class="detail-row"><span>حالة الطلب الحالية:</span><strong style="color:#E9C46A">⏳ قيد المراجعة الإدارية (مهلة ساعة واحدة)</strong></div>
               <div class="detail-row"><span>مرجع التحويل:</span><strong dir="ltr">${esc(ap.lastSubmittedAd.paymentRef || '—')}</strong></div>
@@ -3357,7 +3608,7 @@
           </div>
         ` : `
           <form onsubmit="SiyanatiApp.submitAdRequest(event)">
-            <!-- STEP 1: AUTOMATIC PACKAGES -->
+            <!-- STEP 1: AUTOMATIC PACKAGES WITH DURATION & INTERVAL -->
             <div class="card-block">
               <div class="section-head-row">
                 <div class="section-title">1. اختر باقة الإعلان المناسبة (تسعير تلقائي بعملة بلدك)</div>
@@ -3369,15 +3620,20 @@
                 ${DB.AD_PACKAGES.map((pkg) => {
                   const pr = DB.getAdPackagePrice(pkg.id, countryIso);
                   const isSel = ap.selectedPkg === pkg.id;
+                  const feats = isEn ? pkg.featuresEn : pkg.features;
                   return `
-                    <button type="button" class="ad-pkg-card ${isSel ? 'selected' : ''} ${pkg.popular ? 'popular' : ''}" onclick="SiyanatiApp.adSelectPackage('${pkg.id}')">
+                    <button type="button" class="ad-pkg-card ${isSel ? 'selected' : ''} ${pkg.popular ? 'popular' : ''} ${pkg.vip ? 'vip-pkg' : ''}" onclick="SiyanatiApp.adSelectPackage('${pkg.id}')">
                       <div class="ad-pkg-head">
-                        <strong>${esc(pkg.name)}</strong>
-                        ${pkg.popular ? '<span class="brand-pro">الأكثر اختياراً</span>' : `<span class="mini-pill">${pkg.durationDays} أيام</span>`}
+                        <strong>${esc(isEn ? pkg.nameEn : pkg.name)}</strong>
+                        ${pkg.vip ? '<span class="brand-ultra">VIP 👑</span>' : (pkg.popular ? '<span class="brand-pro">الأكثر اختياراً</span>' : `<span class="mini-pill">${pkg.durationDays} أيام</span>`)}
                       </div>
-                      <div class="ad-pkg-price">${pr.price.toLocaleString('ar-EG')} <span>${esc(pr.currency)} / ${pkg.durationDays} يوم</span></div>
+                      <div class="ad-pkg-price">${pr.price.toLocaleString('ar-EG')} <span>${esc(pr.currency)} / ${pkg.durationDays} ${isEn ? 'days' : 'يوم'}</span></div>
+                      <div class="ad-pkg-specs-row">
+                        <span class="ad-spec-chip">🎬 ${pkg.maxDurationSec === 60 ? (isEn ? 'Max 1 min (60s)' : 'حتى دقيقة (60 ث)') : (isEn ? 'Max ' + pkg.maxDurationSec + 's' : 'حتى ' + pkg.maxDurationSec + ' ثانية')}</span>
+                        <span class="ad-spec-chip">⏱️ ${esc(isEn ? pkg.intervalLabelEn : pkg.intervalLabel)}</span>
+                      </div>
                       <ul class="ad-pkg-feats">
-                        ${pkg.features.map((f) => `<li>✓ ${esc(f)}</li>`).join('')}
+                        ${feats.map((f) => `<li>${esc(f)}</li>`).join('')}
                       </ul>
                     </button>
                   `;
@@ -3385,9 +3641,9 @@
               </div>
             </div>
 
-            <!-- STEP 2: AD CONTENT & TARGETING + LIVE PREVIEW -->
+            <!-- STEP 2: AD CONTENT (IMAGE OR VIDEO) & TARGETING + LIVE PREVIEW -->
             <div class="card-block">
-              <div class="section-title">2. تصميم ومحتوى الإعلان والاستهداف الذكي</div>
+              <div class="section-title">2. تصميم ومحتوى الإعلان (صورة أو فيديو) والاستهداف الذكي</div>
               <div class="ad-builder-layout">
                 <div class="ad-builder-fields">
                   <div class="form-grid">
@@ -3413,15 +3669,52 @@
                     <textarea name="description" required rows="2" maxlength="130" placeholder="اكتب عرضك باختصار ووضوح لجذب العملاء..." oninput="SiyanatiApp.adUpdateDraft('draftText', this.value)">${esc(ap.draftText)}</textarea>
                   </div>
 
+                  <!-- MEDIA TYPE SWITCHER: IMAGE OR VIDEO -->
+                  <div class="field">
+                    <label>نوع الوسائط في الإعلان *</label>
+                    <div class="billing-toggle-wrap">
+                      <button type="button" class="billing-opt ${!isVideoMode ? 'active' : ''}" onclick="SiyanatiApp.adSetMediaType('image')">🖼️ صورة إعلانية</button>
+                      <button type="button" class="billing-opt ${isVideoMode ? 'active' : ''}" onclick="SiyanatiApp.adSetMediaType('video')">🎬 فيديو إعلاني (حتى ${selPkg.maxDurationSec} ثانية)</button>
+                    </div>
+                  </div>
+
+                  ${!isVideoMode ? `
+                    <div class="field">
+                      <label>صورة / بانر الإعلان (اختياري)</label>
+                      <div class="logo-row">
+                        <label class="btn btn-outline btn-sm">🖼️ رفع صورة<input type="file" accept="image/*" hidden onchange="SiyanatiApp.adUploadImage(this.files, 'draftImage')"></label>
+                        ${ap.draftImage ? `<span class="mini-pill ok">✓ تم رفع الصورة</span><button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.adClearImage('draftImage')">حذف</button>` : '<span class="exp-meta">JPG / PNG — تُضغط تلقائياً</span>'}
+                      </div>
+                    </div>
+                  ` : `
+                    <div class="field ad-video-upload-box">
+                      <label>🎬 رفع فيديو إعلاني (الحد الأقصى لباقتك: <strong>${selPkg.maxDurationSec} ثانية</strong> — حتى 8MB)</label>
+                      <div class="logo-row">
+                        <label class="btn btn-primary btn-sm">🎬 اختيار ملف فيديو (MP4 / WebM)<input type="file" accept="video/mp4,video/webm,video/quicktime" hidden onchange="SiyanatiApp.adUploadVideo(this.files)"></label>
+                        ${ap.draftVideoData ? `<span class="mini-pill ok">✓ فيديو جاهز (${ap.draftVideoDur || 0} ثانية)</span><button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.adClearVideo()">حذف</button>` : ''}
+                      </div>
+                      <div class="mt-10">
+                        <input type="url" name="videoUrl" dir="ltr" placeholder="أو الصق رابط فيديو مباشر (https://.../ad.mp4)" value="${esc(ap.draftVideoUrl)}" oninput="SiyanatiApp.adUpdateDraft('draftVideoUrl', this.value)">
+                      </div>
+                    </div>
+                  `}
+
+                  ${isVip ? `
+                    <div class="field">
+                      <label>🎟️ كود خصم VIP (اختياري — حصري لباقة VIP، يظهر بزر نسخ داخل الإعلان)</label>
+                      <input type="text" name="promoCode" maxlength="24" dir="ltr" placeholder="مثال: SIYANATI20" value="${esc(ap.draftPromoCode)}" oninput="SiyanatiApp.adUpdateDraft('draftPromoCode', this.value)">
+                    </div>
+                  ` : ''}
+
                   <div class="form-grid">
                     <div class="field">
                       <label>طريقة تواصل العميل عند الضغط على الإعلان *</label>
                       <select name="ctaType" onchange="SiyanatiApp.adSetCtaType(this.value)">
-                        ${DB.AD_CTA_TYPES.map((c) => `<option value="${c.id}" ${ap.ctaType === c.id ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
+                        ${DB.AD_CTA_TYPES.map((c) => `<option value="${c.id}" ${ap.ctaType === c.id ? 'selected' : ''}>${esc(isEn ? c.labelEn : c.label)}</option>`).join('')}
                       </select>
                     </div>
                     <div class="field">
-                      <label>وجهة الزر (${esc(ctaDef.label)}) *</label>
+                      <label>وجهة الزر (${esc(isEn ? ctaDef.labelEn : ctaDef.label)}) *</label>
                       <input type="text" name="ctaValue" required dir="ltr" placeholder="${esc(ctaDef.placeholder)}" value="${esc(ap.draftCtaValue)}" oninput="SiyanatiApp.adUpdateDraft('draftCtaValue', this.value)">
                     </div>
                   </div>
@@ -3429,31 +3722,22 @@
                   <div class="form-grid">
                     <div class="field">
                       <label>نص زر الإعلان (اختياري)</label>
-                      <input type="text" name="ctaLabel" maxlength="24" placeholder="${esc(ctaDef.btnText)}" value="${esc(ap.draftCtaLabel)}" oninput="SiyanatiApp.adUpdateDraft('draftCtaLabel', this.value)">
+                      <input type="text" name="ctaLabel" maxlength="24" placeholder="${esc(isEn ? ctaDef.btnTextEn : ctaDef.btnText)}" value="${esc(ap.draftCtaLabel)}" oninput="SiyanatiApp.adUpdateDraft('draftCtaLabel', this.value)">
                     </div>
-                    <div class="field">
-                      <label>صورة / بانر الإعلان (اختياري)</label>
-                      <div class="logo-row">
-                        <label class="btn btn-outline btn-sm">🖼️ رفع صورة<input type="file" accept="image/*" hidden onchange="SiyanatiApp.adUploadImage(this.files, 'draftImage')"></label>
-                        ${ap.draftImage ? `<button type="button" class="btn btn-ghost btn-sm" onclick="SiyanatiApp.adClearImage('draftImage')">حذف</button>` : '<span class="exp-meta">تُضغط تلقائياً</span>'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div class="form-grid">
                     <div class="field">
                       <label>الدولة المستهدفة لعرض الإعلان</label>
                       <select name="targetCountry" onchange="SiyanatiApp.adUpdateDraft('targetCountry', this.value)">
                         <option value="ALL" ${ap.targetCountry === 'ALL' ? 'selected' : ''}>🌍 جميع الدول</option>
-                        ${Object.values(DB.COUNTRY_PROFILES).map((cp) => `<option value="${cp.code}" ${ap.targetCountry === cp.code ? 'selected' : ''}>${cp.flag} ${cp.name} فقط</option>`).join('')}
+                        ${Object.values(DB.COUNTRY_PROFILES).map((cp) => `<option value="${cp.code}" ${ap.targetCountry === cp.code ? 'selected' : ''}>${cp.flag} ${cp.name}</option>`).join('')}
                       </select>
                     </div>
-                    <div class="field">
-                      <label>الجمهور المستهدف</label>
-                      <select name="targetAudience" onchange="SiyanatiApp.adUpdateDraft('targetAudience', this.value)">
-                        ${DB.AD_AUDIENCES.map((au) => `<option value="${au.id}" ${ap.targetAudience === au.id ? 'selected' : ''}>${esc(au.label)}</option>`).join('')}
-                      </select>
-                    </div>
+                  </div>
+
+                  <div class="field">
+                    <label>الجمهور المستهدف</label>
+                    <select name="targetAudience" onchange="SiyanatiApp.adUpdateDraft('targetAudience', this.value)">
+                      ${DB.AD_AUDIENCES.map((au) => `<option value="${au.id}" ${ap.targetAudience === au.id ? 'selected' : ''}>${esc(isEn ? au.labelEn : au.label)}</option>`).join('')}
+                    </select>
                   </div>
                 </div>
 
@@ -3462,16 +3746,22 @@
                   <div class="ad-preview-label">👁️ معاينة حية لظهور إعلانك أسفل يسار الشاشة:</div>
                   <div class="sponsored-ad-card ${previewTier} preview-mode" id="ad-live-preview-card">
                     <div class="ad-card-top">
-                      <span class="ad-badge-pill">${esc(selectedPricing.pkg.badge)}</span>
-                      <span class="ad-rot-count">معاينة</span>
+                      <span class="ad-badge-pill">${esc(isEn ? selPkg.badgeEn : selPkg.badge)}</span>
+                      <span class="ad-timer-pill" dir="ltr">${formatSecTimer(selPkg.maxDurationSec)}</span>
                     </div>
-                    ${ap.draftImage ? `<div class="ad-thumb-wrap"><img src="${ap.draftImage}" alt="معاينة الإعلان"></div>` : ''}
+                    <div class="ad-slot-bar"><div class="ad-slot-bar-fill" style="width:100%"></div></div>
+                    ${isVideoMode
+                      ? `<div class="ad-thumb-wrap ad-video-wrap" id="ad-prev-video-wrap">${previewVideoSrc
+                          ? `<video class="ad-video-el" src="${esc(previewVideoSrc)}" autoplay muted loop playsinline></video>`
+                          : `<div class="ad-video-empty">🎬 ${isEn ? 'Video' : 'فيديو'} (${selPkg.maxDurationSec}s)</div>`}</div>`
+                      : (ap.draftImage ? `<div class="ad-thumb-wrap"><img src="${ap.draftImage}" alt="معاينة الإعلان"></div>` : '')}
                     <div class="ad-card-title" id="ad-prev-title">${esc(previewTitle)}</div>
                     <div class="ad-card-desc" id="ad-prev-desc">${esc(previewDesc)}</div>
-                    <div class="ad-card-sponsor" id="ad-prev-sponsor">بواسطة: ${esc(previewSponsor)}</div>
+                    ${isVip && ap.draftPromoCode.trim() ? `<div class="ad-vip-promo-pill" id="ad-prev-promo">🎟️ <strong dir="ltr">${esc(ap.draftPromoCode.trim())}</strong> 📋</div>` : ''}
+                    <div class="ad-card-sponsor" id="ad-prev-sponsor">${isEn ? 'By:' : 'بواسطة:'} ${esc(previewSponsor)}</div>
                     <div class="ad-cta-btn" id="ad-prev-btn">${esc(previewBtn)}</div>
                   </div>
-                  <div class="exp-meta mt-10">سيظهر الإعلان تلقائياً بهذا التصميم بمجرد اعتماد الإدارة له.</div>
+                  <div class="exp-meta mt-10">⏱️ ${esc(isEn ? selPkg.intervalLabelEn : selPkg.intervalLabel)} • ${selPkg.maxDurationSec}s</div>
                 </div>
               </div>
             </div>
@@ -3480,7 +3770,7 @@
             <div class="card-block">
               <div class="section-title">3. سداد قيمة الباقة وإرسال الطلب للاعتماد</div>
               <div class="ad-summary-strip">
-                <span>الباقة: <strong>${esc(selectedPricing.pkg.name)} (${selectedPricing.durationDays} أيام)</strong></span>
+                <span>${esc(isEn ? selPkg.nameEn : selPkg.name)} (${selPkg.durationDays} ${isEn ? 'days' : 'أيام'} • ${selPkg.maxDurationSec}s • ${esc(isEn ? selPkg.intervalLabelEn : selPkg.intervalLabel)})</span>
                 <span class="ad-summary-total">${selectedPricing.price.toLocaleString('ar-EG')} ${esc(selectedPricing.currency)}</span>
               </div>
 
@@ -3638,6 +3928,7 @@
     const store = syncCurrentShopToAdminRegistry();
 
     // ---------- STEP 1: SECURE LOGIN ----------
+    const langBtnLabel = (I18n && I18n.isEn()) ? 'عربي' : 'EN';
     if (ad.view === 'login') {
       const lock = DB.getDevLockout();
       const remMins = Math.ceil((lock.remainingMs || 0) / 60000);
@@ -3645,7 +3936,10 @@
         <div class="ob-wrap">
           <div class="ob-topbar">
             <button type="button" class="ob-back-btn" onclick="SiyanatiApp.closeAdmin()">→ العودة للرئيسية</button>
-            <span class="ob-version-tag">🛡️ بوابة المطورين المشفّرة</span>
+            <div class="ob-topbar-right">
+              <button type="button" class="icon-pill lang-pill" onclick="SiyanatiApp.toggleLanguage()" title="Switch Language">${langBtnLabel}</button>
+              <span class="ob-version-tag">🛡️ بوابة المطورين المشفّرة</span>
+            </div>
           </div>
           <div class="ob-card dev-auth-card">
             <div class="admin-shield-head">
@@ -3692,7 +3986,10 @@
         <div class="ob-wrap">
           <div class="ob-topbar">
             <button type="button" class="ob-back-btn" onclick="SiyanatiApp.openAdminLogin()">→ رجوع</button>
-            <span class="ob-version-tag">${hasTotp ? '🔐 Google Authenticator 2FA' : '🛡️ التحقق الذكي للجلسة'}</span>
+            <div class="ob-topbar-right">
+              <button type="button" class="icon-pill lang-pill" onclick="SiyanatiApp.toggleLanguage()" title="Switch Language">${langBtnLabel}</button>
+              <span class="ob-version-tag">${hasTotp ? '🔐 Google Authenticator 2FA' : '🛡️ التحقق الذكي للجلسة'}</span>
+            </div>
           </div>
           <div class="ob-card dev-auth-card">
             <div class="admin-shield-head">
@@ -3759,7 +4056,10 @@
           <div class="admin-owner-pill ${isPrimary ? 'primary-dev' : ''}">
             ${isPrimary ? '👑' : '🛡️'} ${esc(activeDev.name)} — ${isPrimary ? 'المطور الرئيسي' : 'مطور مشارك'}
           </div>
-          <button type="button" class="ob-back-btn" onclick="SiyanatiApp.adminLogout()">🔒 خروج آمن</button>
+          <div class="ob-topbar-right">
+            <button type="button" class="icon-pill lang-pill" onclick="SiyanatiApp.toggleLanguage()" title="Switch Language">${langBtnLabel}</button>
+            <button type="button" class="ob-back-btn" onclick="SiyanatiApp.adminLogout()">🔒 خروج آمن</button>
+          </div>
         </div>
 
         <div class="dev-console-banner">
@@ -4221,19 +4521,22 @@
 
                 <div class="detail-box mt-10">
                   <div class="detail-row"><span>الباقة والقيمة:</span><strong>${esc(pkg.name)} (${item.durationDays || pkg.durationDays} يوم) — ${esc(Receipt.formatMoney(item.price, item.currency))}</strong></div>
+                  <div class="detail-row"><span>المدة وتكرار العرض:</span><strong>${item.mediaType === 'video' ? '🎬 فيديو' : '🖼️ صورة'} • حد أقصى ${item.maxDurationSec || pkg.maxDurationSec} ثانية • ${esc(pkg.intervalLabel)}</strong></div>
                   <div class="detail-row"><span>نص الإعلان:</span><span>${esc(item.description)}</span></div>
+                  ${item.promoCode ? `<div class="detail-row"><span>كود خصم VIP:</span><strong dir="ltr">${esc(item.promoCode)}</strong></div>` : ''}
                   <div class="detail-row"><span>الإجراء (CTA):</span><strong>${esc(ctaDef.label)} ← <span dir="ltr">${esc(item.ctaValue)}</span></strong></div>
                   <div class="detail-row"><span>الاستهداف:</span><span>الدولة: ${item.targetCountry === 'ALL' ? 'كل الدول' : esc(item.targetCountry)} • ${esc(audDef.label)}</span></div>
                   <div class="detail-row"><span>بيانات السداد:</span><strong>${esc(item.paymentMethod || '—')} • مرجع: <span dir="ltr">${esc(item.paymentRef || '—')}</span></strong></div>
                   <div class="detail-row"><span>تاريخ التقديم:</span><span>${esc(Receipt.formatDateTimeAr(item.createdAt))}</span></div>
-                  ${item.status === 'approved' ? `<div class="detail-row"><span>الأداء والانتهاء:</span><strong>👁️ ${Number(item.impressions) || 0} مشاهدة • 👆 ${Number(item.clicks) || 0} نقرة • ينتهي ${esc(Receipt.formatDateAr(item.expiresAt))}</strong></div>` : ''}
+                  ${item.status === 'approved' ? `<div class="detail-row"><span>الأداء والانتهاء:</span><strong>👁️ ${Number(item.impressions) || 0} • 👆 ${Number(item.clicks) || 0} • CTR ${Number(item.impressions) > 0 ? (((Number(item.clicks) || 0) / Number(item.impressions)) * 100).toFixed(1) : '0.0'}% • ينتهي ${esc(Receipt.formatDateAr(item.expiresAt))}</strong></div>` : ''}
                   ${item.reviewNote ? `<div class="detail-row"><span>قرار المراجعة:</span><span>${esc(item.reviewNote)} ${item.reviewedBy ? '(' + esc(item.reviewedBy) + ')' : ''}</span></div>` : ''}
                 </div>
 
-                ${(item.image || item.receiptImage) ? `
+                ${(item.image || item.receiptImage || item.videoMediaId || item.videoUrl) ? `
                   <div class="ad-media-review-row mt-10">
-                    ${item.image ? `<div class="ad-review-img-box"><span>صورة الإعلان</span><img src="${item.image}" alt="صورة الإعلان"></div>` : ''}
-                    ${item.receiptImage ? `<div class="ad-review-img-box"><span>إيصال التحويل</span><img src="${item.receiptImage}" alt="إيصال التحويل"></div>` : ''}
+                    ${(item.mediaType === 'video' && (item.videoMediaId || item.videoUrl)) ? `<div class="ad-review-img-box"><span>🎬 فيديو الإعلان (${item.videoDurationSec || item.maxDurationSec || pkg.maxDurationSec}s)</span><video controls playsinline class="ad-review-video" ${item.videoUrl ? `src="${esc(item.videoUrl)}"` : ''} ${item.videoMediaId ? `data-ad-media-id="${esc(item.videoMediaId)}"` : ''}></video></div>` : ''}
+                    ${item.image ? `<div class="ad-review-img-box"><span>🖼️ صورة الإعلان</span><img src="${item.image}" alt="صورة الإعلان"></div>` : ''}
+                    ${item.receiptImage ? `<div class="ad-review-img-box"><span>🧾 إيصال التحويل</span><img src="${item.receiptImage}" alt="إيصال التحويل"></div>` : ''}
                   </div>
                 ` : ''}
 
@@ -4258,6 +4561,7 @@
   function renderOnboarding() {
     const ob = state.onboarding;
     const isDark = (document.documentElement.getAttribute('data-theme') || 'dark') === 'dark';
+    const langBtnLabel = (I18n && I18n.isEn()) ? 'عربي' : 'EN';
 
     const activeProf = DB.getCountryProfile(ob.countryIso || (state.settings && state.settings.countryIso) || 'EG');
     const topBar = `
@@ -4267,7 +4571,10 @@
           : `<select class="ob-country-select" onchange="SiyanatiApp.changeShopCountry(this.value)" title="تحديد الدولة والعملة">
               ${Object.values(DB.COUNTRY_PROFILES).map((cp) => `<option value="${cp.code}" ${activeProf.code === cp.code ? 'selected' : ''}>${cp.flag} ${cp.name} (${cp.currency})</option>`).join('')}
             </select>`}
-        <button type="button" class="icon-pill" onclick="SiyanatiApp.toggleTheme()" title="تبديل المظهر">${isDark ? '☀️' : '🌙'}</button>
+        <div class="ob-topbar-right">
+          <button type="button" class="icon-pill lang-pill" onclick="SiyanatiApp.toggleLanguage()" title="تغيير اللغة / Switch Language">${langBtnLabel}</button>
+          <button type="button" class="icon-pill" onclick="SiyanatiApp.toggleTheme()" title="تبديل المظهر">${isDark ? '☀️' : '🌙'}</button>
+        </div>
       </div>
     `;
 
@@ -4283,7 +4590,7 @@
           </div>
 
           <div class="ob-roles ob-roles-4">
-            <button type="button" class="ob-role-card primary-role" onclick="SiyanatiApp.obStartShop()">
+            <button type="button" class="ob-role-card primary-role" onclick="SiyanatiApp.obRequireAuth('owner')">
               <div class="ob-role-icon">🏪</div>
               <div class="ob-role-body">
                 <strong>أنا صاحب محل / مركز صيانة</strong>
@@ -4292,7 +4599,7 @@
               <span class="ob-arrow">←</span>
             </button>
 
-            <button type="button" class="ob-role-card" onclick="SiyanatiApp.obGo('tech_login')">
+            <button type="button" class="ob-role-card" onclick="SiyanatiApp.obRequireAuth('tech')">
               <div class="ob-role-icon">🔧</div>
               <div class="ob-role-body">
                 <strong>أنا فني صيانة</strong>
@@ -4301,7 +4608,7 @@
               <span class="ob-arrow">←</span>
             </button>
 
-            <button type="button" class="ob-role-card" onclick="SiyanatiApp.obEnterAsCustomer()">
+            <button type="button" class="ob-role-card" onclick="SiyanatiApp.obRequireAuth('customer')">
               <div class="ob-role-icon">⏱️</div>
               <div class="ob-role-body">
                 <strong>أنا عميل — أتابع جهازي وأتصفح المحلات</strong>
@@ -4310,7 +4617,7 @@
               <span class="ob-arrow">←</span>
             </button>
 
-            <button type="button" class="ob-role-card ad-role-card" onclick="SiyanatiApp.openAdPortal(true)">
+            <button type="button" class="ob-role-card ad-role-card" onclick="SiyanatiApp.obRequireAuth('advertiser')">
               <div class="ob-role-icon">📢</div>
               <div class="ob-role-body">
                 <strong>أعلن معنا — إنشاء إعلان ممول</strong>
@@ -4330,6 +4637,91 @@
           <div class="ob-discreet-footer">
             <span>منصة صيانتي © 2026</span>
             <button type="button" class="ob-dev-stealth-btn" onclick="SiyanatiApp.openAdminLogin()" title="بوابة الإدارة" aria-label="بوابة الإدارة">🔐</button>
+          </div>
+        </div>
+      `;
+    }
+
+    if (ob.step === 'role_auth') {
+      const roleMetaMap = {
+        owner: { icon: '🏪', title: 'واجهة صاحب المحل / المركز', sub: 'سجّل دخولك أو أنشئ حساباً جديداً لإدارة محلك ومخزنك وإيصالاتك.' },
+        tech: { icon: '🔧', title: 'واجهة فني الصيانة', sub: 'سجّل دخولك أو أنشئ حساباً جديداً مع كود المحل للدخول لورشة الصيانة.' },
+        customer: { icon: '⏱️', title: 'واجهة العميل والمتابعة والتسوق', sub: 'سجّل دخولك أو أنشئ حساباً جديداً لمتابعة أجهزتك والشراء من متاجر المحلات.' },
+        advertiser: { icon: '📢', title: 'واجهة الإعلانات الممولة', sub: 'سجّل دخولك أو أنشئ حساباً جديداً لإنشاء إعلانك الممول ومتابعة اعتماده.' }
+      };
+      const rm = roleMetaMap[ob.authRole] || roleMetaMap.customer;
+      const isReg = ob.authMode === 'register';
+      const isTech = ob.authRole === 'tech';
+      return `
+        <div class="ob-wrap">
+          ${topBar}
+          <div class="ob-card auth-gate-card">
+            <div class="auth-role-pill">${rm.icon} ${esc(rm.title)}</div>
+            <h2>${isReg ? 'إنشاء حساب جديد' : 'تسجيل الدخول إلى حسابك'}</h2>
+            <p class="muted-note">${esc(rm.sub)}</p>
+
+            <div class="auth-mode-tabs">
+              <button type="button" class="auth-mode-tab ${!isReg ? 'active' : ''}" onclick="SiyanatiApp.obSetAuthMode('login')">🔑 لديّ حساب — تسجيل الدخول</button>
+              <button type="button" class="auth-mode-tab ${isReg ? 'active' : ''}" onclick="SiyanatiApp.obSetAuthMode('register')">✨ إنشاء حساب جديد</button>
+            </div>
+
+            ${ob.authError ? `<div class="auth-error-box">⚠️ ${esc(ob.authError)}</div>` : ''}
+
+            <form onsubmit="SiyanatiApp.obSubmitRoleAuth(event)" autocomplete="on">
+              ${isReg ? `
+                <div class="field">
+                  <label>الاسم الكامل *</label>
+                  <input type="text" name="name" required minlength="2" placeholder="اكتب اسمك الكامل">
+                </div>
+                <div class="form-grid">
+                  <div class="field">
+                    <label>رقم الموبايل / واتساب *</label>
+                    <input type="tel" name="phone" required dir="ltr" placeholder="010xxxxxxxx">
+                  </div>
+                  <div class="field">
+                    <label>البريد الإلكتروني *</label>
+                    <input type="email" name="email" required dir="ltr" placeholder="name@example.com">
+                  </div>
+                </div>
+              ` : `
+                <div class="field">
+                  <label>البريد الإلكتروني أو رقم الموبايل *</label>
+                  <input type="text" name="identifier" required dir="ltr" placeholder="name@example.com / 010xxxxxxxx">
+                </div>
+              `}
+
+              ${isTech ? `
+                <div class="field">
+                  <label>كود المحل *</label>
+                  <input type="text" name="shopCode" required dir="ltr" placeholder="SH-1001" value="${esc((state.settings && state.settings.shopCode) || '')}">
+                </div>
+              ` : ''}
+
+              <div class="field">
+                <label>${isReg ? 'كلمة المرور (6 أحرف أو أرقام على الأقل) *' : 'كلمة المرور *'}</label>
+                <div class="pass-input-wrap">
+                  <input type="${ob.authShowPass ? 'text' : 'password'}" name="password" required minlength="6" dir="ltr" autocomplete="${isReg ? 'new-password' : 'current-password'}" placeholder="أدخل كلمة المرور">
+                  <button type="button" class="pass-eye-btn" onclick="SiyanatiApp.obToggleAuthPass()" aria-label="إظهار أو إخفاء كلمة المرور">${ob.authShowPass ? '🙈' : '👁️'}</button>
+                </div>
+              </div>
+
+              ${isReg ? `
+                <div class="field">
+                  <label>تأكيد كلمة المرور *</label>
+                  <input type="${ob.authShowPass ? 'text' : 'password'}" name="confirmPassword" required minlength="6" dir="ltr" autocomplete="new-password" placeholder="أعد كتابة كلمة المرور">
+                </div>
+              ` : ''}
+
+              <button type="submit" class="btn btn-primary btn-lg btn-block">
+                ${isReg ? 'إنشاء الحساب والدخول ←' : 'تسجيل الدخول والمتابعة ←'}
+              </button>
+            </form>
+
+            <div class="auth-switch-row">
+              ${isReg
+                ? `<span>لديك حساب بالفعل؟</span> <button type="button" class="auth-link-btn" onclick="SiyanatiApp.obSetAuthMode('login')">تسجيل الدخول الآن</button>`
+                : `<span>مستخدم جديد؟</span> <button type="button" class="auth-link-btn" onclick="SiyanatiApp.obSetAuthMode('register')">إنشاء حساب جديد مجاناً</button>`}
+            </div>
           </div>
         </div>
       `;
@@ -4480,11 +4872,14 @@
     if (!main || !state.settings) return;
     if (state.admin.view !== 'closed') {
       main.innerHTML = renderAdminPortal();
+      hydrateAdVideos(main);
+      if (I18n) I18n.applyToDom(main);
       renderSponsoredAdWidget();
       return;
     }
     if (state.onboarding.active) {
       main.innerHTML = renderOnboarding();
+      if (I18n) I18n.applyToDom(main);
       renderSponsoredAdWidget();
       return;
     }
@@ -4507,6 +4902,8 @@
     else if (state.tab === 'portal') main.innerHTML = renderCustomerPortal();
     else if (state.tab === 'ads') main.innerHTML = renderAdPortal();
     tickAllCountdowns();
+    hydrateAdVideos(main);
+    if (I18n) I18n.applyToDom(main);
     renderSponsoredAdWidget();
   }
 
@@ -6394,14 +6791,33 @@
       logoTapTimer = setTimeout(() => { logoTapCount = 0; }, 1600);
     },
 
-    // ---------- SPONSORED ADS WIDGET & PORTAL ACTIONS ----------
-    toggleAdWidget(minimized) {
-      state.adWidget.minimized = Boolean(minimized);
-      renderSponsoredAdWidget();
+    // ---------- BILINGUAL (AR / EN) SWITCHER ----------
+    toggleLanguage() {
+      if (!I18n) return;
+      const next = I18n.toggleLang();
+      const slot = document.getElementById('sponsored-ad-slot');
+      if (slot) slot.removeAttribute('data-rendered-ad');
+      updateHeaderAndNav();
+      render();
+      showToast(next === 'en' ? 'Language switched to English ✅' : 'تم التبديل إلى اللغة العربية ✅', 'ok');
     },
-    nextSponsoredAd() {
-      state.adWidget.index = (state.adWidget.index || 0) + 1;
-      renderSponsoredAdWidget();
+
+    // ---------- SPONSORED ADS WIDGET & PORTAL ACTIONS ----------
+    toggleAdMute() {
+      state.adWidget.muted = !state.adWidget.muted;
+      const slot = document.getElementById('sponsored-ad-slot');
+      if (slot) {
+        const vid = slot.querySelector('video.ad-video-el');
+        if (vid) vid.muted = state.adWidget.muted;
+        const btn = slot.querySelector('.ad-mute-btn');
+        if (btn) btn.textContent = state.adWidget.muted ? '🔇' : '🔊';
+      }
+    },
+    resetAdWidgetPosition() {
+      try { localStorage.removeItem(LS_AD_POS_KEY); } catch (e) {}
+      const slot = document.getElementById('sponsored-ad-slot');
+      if (slot) applySavedAdWidgetPosition(slot);
+      showToast('تم إرجاع شاشة الإعلانات لمكانها الافتراضي ↺', 'info');
     },
     onSponsoredAdClick(adId) {
       const ad = DB.getAds().find((a) => a.id === adId);
@@ -6427,9 +6843,18 @@
       }
     },
     openAdPortal(fromOnboarding) {
+      if (!state.authUser) {
+        actions.obRequireAuth('advertiser');
+        return;
+      }
       state.adPortal.fromOnboarding = Boolean(fromOnboarding);
       state.adPortal.countryIso = (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
       state.adPortal.lastSubmittedAd = null;
+      if (state.authUser) {
+        if (!state.adPortal.draftAdvertiser && state.authUser.name) state.adPortal.draftAdvertiser = state.authUser.name;
+        if (!state.adPortal.draftPhone && state.authUser.phone) state.adPortal.draftPhone = state.authUser.phone;
+        if (!state.adPortal.draftEmail && state.authUser.email) state.adPortal.draftEmail = state.authUser.email;
+      }
       state.onboarding.active = false;
       state.admin.view = 'closed';
       state.activeDetailId = null;
@@ -6438,6 +6863,7 @@
     },
     closeAdPortal() {
       if (state.adPortal.fromOnboarding || !(state.settings && state.settings.shopName)) {
+        state.authUser = null;
         state.onboarding.active = true;
         state.onboarding.step = 'welcome';
         state.tab = 'home';
@@ -6458,6 +6884,17 @@
     },
     adSelectPackage(pkgId) {
       state.adPortal.selectedPkg = pkgId;
+      const pkg = DB.getAdPackage(pkgId);
+      if (state.adPortal.draftVideoDur && state.adPortal.draftVideoDur > pkg.maxDurationSec) {
+        state.adPortal.draftVideoData = '';
+        state.adPortal.draftVideoMime = '';
+        state.adPortal.draftVideoDur = 0;
+        showToast(`تم حذف الفيديو المرفوع لأن مدته تتجاوز حد الباقة الجديدة (${pkg.maxDurationSec} ثانية)`, 'warn');
+      }
+      render();
+    },
+    adSetMediaType(type) {
+      state.adPortal.mediaType = type === 'video' ? 'video' : 'image';
       render();
     },
     adSetCtaType(type) {
@@ -6468,15 +6905,46 @@
       state.adPortal[field] = value;
       // Update live preview card in-place without re-rendering form inputs
       const ap = state.adPortal;
+      const isEn = Boolean(I18n && I18n.isEn());
       const ctaDef = DB.AD_CTA_TYPES.find((c) => c.id === ap.ctaType) || DB.AD_CTA_TYPES[0];
       const tEl = document.getElementById('ad-prev-title');
       const dEl = document.getElementById('ad-prev-desc');
       const sEl = document.getElementById('ad-prev-sponsor');
       const bEl = document.getElementById('ad-prev-btn');
-      if (tEl) tEl.textContent = ap.draftTitle.trim() || 'عنوان إعلانك الجذاب يظهر هنا';
-      if (dEl) dEl.textContent = ap.draftText.trim() || 'اكتب وصفاً مختصراً لعرضك أو خدمتك ليظهر بوضوح في ركن الإعلانات أسفل يسار الشاشة.';
-      if (sEl) sEl.textContent = 'بواسطة: ' + (ap.draftAdvertiser.trim() || 'اسم محلك أو شركتك');
-      if (bEl) bEl.textContent = ap.draftCtaLabel.trim() || ctaDef.btnText;
+      if (tEl) tEl.textContent = ap.draftTitle.trim() || (isEn ? 'Your Catchy Ad Headline Here' : 'عنوان إعلانك الجذاب يظهر هنا');
+      if (dEl) dEl.textContent = ap.draftText.trim() || (isEn ? 'Write a short offer description to appear in the permanent bottom-left ad box.' : 'اكتب وصفاً مختصراً لعرضك أو خدمتك ليظهر بوضوح في شاشة الإعلانات الدائمة أسفل يسار الشاشة.');
+      if (sEl) sEl.textContent = (isEn ? 'By: ' : 'بواسطة: ') + (ap.draftAdvertiser.trim() || (isEn ? 'Your Shop or Company' : 'اسم محلك أو شركتك'));
+      if (bEl) bEl.textContent = ap.draftCtaLabel.trim() || (isEn ? ctaDef.btnTextEn : ctaDef.btnText);
+
+      if (field === 'draftPromoCode') {
+        const promoEl = document.getElementById('ad-prev-promo');
+        if (promoEl) {
+          const code = String(value || '').trim();
+          promoEl.style.display = code ? '' : 'none';
+          const strong = promoEl.querySelector('strong');
+          if (strong) strong.textContent = code;
+        } else if (ap.selectedPkg === 'vip_30d' && String(value || '').trim()) {
+          // Insert promo pill cleanly inside live preview if not yet rendered
+          if (sEl && sEl.parentNode) {
+            const pill = document.createElement('div');
+            pill.className = 'ad-vip-promo-pill';
+            pill.id = 'ad-prev-promo';
+            pill.innerHTML = `🎟️ <strong dir="ltr">${esc(String(value).trim())}</strong> 📋`;
+            sEl.parentNode.insertBefore(pill, sEl);
+          }
+        }
+      }
+      if (field === 'draftVideoUrl' && ap.mediaType === 'video' && !ap.draftVideoData) {
+        const vUrl = String(value || '').trim();
+        const prevWrap = document.querySelector('.ad-live-preview-col .ad-video-wrap');
+        if (prevWrap) {
+          if (vUrl) {
+            prevWrap.innerHTML = `<video class="ad-video-el" src="${esc(vUrl)}" autoplay loop muted playsinline></video>`;
+          } else {
+            prevWrap.innerHTML = `<div class="ad-video-empty">🎬 ${isEn ? 'Video Preview' : 'معاينة الفيديو'}</div>`;
+          }
+        }
+      }
     },
     async adUploadImage(files, field) {
       if (!files || !files[0]) return;
@@ -6493,27 +6961,70 @@
       state.adPortal[field] = '';
       render();
     },
+    async adUploadVideo(files) {
+      if (!files || !files[0]) return;
+      const pkg = DB.getAdPackage(state.adPortal.selectedPkg);
+      try {
+        const res = await DB.readVideoFileWithDuration(files[0], pkg.maxDurationSec, 8);
+        state.adPortal.draftVideoData = res.dataUrl;
+        state.adPortal.draftVideoMime = res.mimeType;
+        state.adPortal.draftVideoDur = res.durationSec;
+        render();
+        showToast(`تم تجهيز الفيديو الإعلاني بنجاح (${res.durationSec} ثانية) ✅`, 'ok');
+      } catch (err) {
+        showToast((err && err.message) || 'تعذر قراءة ملف الفيديو المختار', 'warn');
+      }
+    },
+    adClearVideo() {
+      state.adPortal.draftVideoData = '';
+      state.adPortal.draftVideoMime = '';
+      state.adPortal.draftVideoDur = 0;
+      render();
+    },
     async submitAdRequest(e) {
       e.preventDefault();
       const fd = new FormData(e.target);
       const ap = state.adPortal;
       const countryIso = ap.countryIso || (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
       const pricing = DB.getAdPackagePrice(ap.selectedPkg, countryIso);
+      const pkg = pricing.pkg;
       const title = String(fd.get('title') || '').trim();
       const description = String(fd.get('description') || '').trim();
       const advertiserName = String(fd.get('advertiserName') || '').trim();
       const advertiserPhone = String(fd.get('advertiserPhone') || '').trim();
       const ctaValue = String(fd.get('ctaValue') || '').trim();
       const paymentRef = String(fd.get('paymentRef') || '').trim();
+      const mediaType = ap.mediaType === 'video' ? 'video' : 'image';
+      const videoUrl = mediaType === 'video' ? String(fd.get('videoUrl') || ap.draftVideoUrl || '').trim() : '';
+      const promoCode = pkg.id === 'vip_30d' ? String(fd.get('promoCode') || ap.draftPromoCode || '').trim().slice(0, 24) : '';
 
       if (!title || !description || !advertiserName || !advertiserPhone || !ctaValue || !paymentRef) {
         showToast('يرجى استكمال جميع الحقول المطلوبة ومرجع التحويل', 'warn');
         return;
       }
 
+      if (mediaType === 'video') {
+        if (!ap.draftVideoData && !videoUrl) {
+          showToast('يرجى رفع ملف فيديو أو لصق رابط فيديو مباشر للإعلان', 'warn');
+          return;
+        }
+        if (ap.draftVideoData && ap.draftVideoDur > pkg.maxDurationSec) {
+          showToast(`مدة الفيديو تتجاوز الحد الأقصى للباقة (${pkg.maxDurationSec} ثانية)`, 'warn');
+          return;
+        }
+      }
+
+      let videoMediaId = '';
+      if (mediaType === 'video' && ap.draftVideoData) {
+        videoMediaId = 'advid_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+        await DB.saveAdMedia(videoMediaId, ap.draftVideoData, ap.draftVideoMime);
+      }
+
       const adRec = DB.saveAd({
-        packageId: pricing.pkg.id,
+        packageId: pkg.id,
         durationDays: pricing.durationDays,
+        maxDurationSec: pkg.maxDurationSec,
+        intervalMinutes: pkg.intervalMinutes,
         price: pricing.price,
         currency: pricing.currency,
         countryIso,
@@ -6529,7 +7040,12 @@
         targetAudience: String(fd.get('targetAudience') || 'all'),
         paymentMethod: String(fd.get('paymentMethod') || '').trim(),
         paymentRef,
-        image: ap.draftImage || '',
+        mediaType,
+        image: mediaType === 'image' ? (ap.draftImage || '') : '',
+        videoMediaId,
+        videoUrl,
+        videoDurationSec: mediaType === 'video' ? (ap.draftVideoDur || pkg.maxDurationSec) : 0,
+        promoCode,
         receiptImage: ap.draftReceiptImage || '',
         status: 'pending'
       });
@@ -6543,8 +7059,13 @@
       ap.draftText = '';
       ap.draftCtaValue = '';
       ap.draftCtaLabel = '';
+      ap.draftPromoCode = '';
       ap.draftPaymentRef = '';
       ap.draftImage = '';
+      ap.draftVideoData = '';
+      ap.draftVideoMime = '';
+      ap.draftVideoDur = 0;
+      ap.draftVideoUrl = '';
       ap.draftReceiptImage = '';
       render();
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -6629,9 +7150,7 @@
       if (location.hash === '#dev-console') {
         try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
       }
-      let hasOnboarded = false;
-      try { hasOnboarded = localStorage.getItem('siyanati_onboarded') === '1'; } catch (e) {}
-      if (!hasOnboarded || !(state.settings && state.settings.shopName)) {
+      if (!state.authUser) {
         state.onboarding.active = true;
         state.onboarding.step = 'welcome';
       }
@@ -7000,6 +7519,14 @@
       const ad = DB.getAds().find((a) => a.id === adId);
       if (!ad) return;
       if (!confirm(`حذف الإعلان الممول ${ad.adCode} نهائياً؟`)) return;
+      if (ad.videoMediaId && typeof DB.deleteAdMedia === 'function') {
+        DB.deleteAdMedia(ad.videoMediaId).catch(() => {});
+      }
+      if (state.adWidget.currentAdId === adId) {
+        state.adWidget.currentAdId = '';
+        state.adWidget.remainingSec = 0;
+        state.adWidget.totalSec = 0;
+      }
       DB.deleteAd(adId);
       DB.addDevAuditLog({
         type: 'ad_deleted',
@@ -7088,13 +7615,131 @@
       render();
       window.scrollTo({ top: 0, behavior: 'instant' });
     },
+    obRequireAuth(role) {
+      state.onboarding.active = true;
+      state.onboarding.step = 'role_auth';
+      state.onboarding.authRole = role || 'customer';
+      state.onboarding.authMode = 'login';
+      state.onboarding.authShowPass = false;
+      state.onboarding.authError = '';
+      state.admin.view = 'closed';
+      state.activeDetailId = null;
+      renderDetailModal();
+      updateHeaderAndNav();
+      render();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    },
+    obSetAuthMode(mode) {
+      state.onboarding.authMode = mode === 'register' ? 'register' : 'login';
+      state.onboarding.authError = '';
+      render();
+    },
+    obToggleAuthPass() {
+      state.onboarding.authShowPass = !state.onboarding.authShowPass;
+      render();
+    },
+    async obSubmitRoleAuth(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const ob = state.onboarding;
+      const role = ob.authRole || 'customer';
+      const isReg = ob.authMode === 'register';
+      const password = String(fd.get('password') || '');
+      const shopCode = String(fd.get('shopCode') || '').trim().toUpperCase();
+      let res = null;
+
+      if (isReg) {
+        const confirmPassword = String(fd.get('confirmPassword') || '');
+        if (password !== confirmPassword) {
+          ob.authError = 'كلمتا المرور غير متطابقتين — يرجى التأكد وإعادة المحاولة';
+          render();
+          return;
+        }
+        res = await DB.registerUserAccount({
+          role,
+          name: String(fd.get('name') || '').trim(),
+          phone: String(fd.get('phone') || '').trim(),
+          email: String(fd.get('email') || '').trim(),
+          password,
+          shopCode
+        });
+      } else {
+        res = await DB.authenticateUserAccount({
+          role,
+          identifier: String(fd.get('identifier') || '').trim(),
+          password,
+          shopCode
+        });
+      }
+
+      if (!res || !res.ok) {
+        ob.authError = (res && res.error) || 'تعذر إتمام العملية — يرجى مراجعة البيانات';
+        render();
+        return;
+      }
+
+      const user = res.user;
+      state.authUser = user;
+      ob.authError = '';
+
+      if (role === 'owner') {
+        if (state.settings && state.settings.shopName) {
+          state.role = 'owner';
+          state.onboarding.active = false;
+          setTab('home');
+          showToast(`أهلاً بك يا ${user.name} في ${state.settings.shopName} ✅`, 'ok');
+        } else {
+          // Signed up / logged in owner without shop profile yet -> proceed directly to Shop Setup
+          const iso = (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
+          const prof = DB.getCountryProfile(iso);
+          ob.countryIso = prof.code;
+          ob.currency = prof.currency;
+          ob.countryCode = prof.dial;
+          ob.phone = user.phone || ob.phone || '';
+          ob.shopName = '';
+          ob.address = '';
+          ob.ownerPin = '';
+          ob.step = ob.phone ? 'shop_setup' : 'shop_phone';
+          render();
+          showToast(`تم تسجيل الدخول بنجاح يا ${user.name} — استكمل بيانات محلك ✅`, 'ok');
+        }
+        return;
+      }
+
+      if (role === 'tech') {
+        state.role = 'tech';
+        state.onboarding.active = false;
+        setTab('home');
+        showToast(`أهلاً بك كفني صيانة: ${user.name} (الأرباح مخفية) ✅`, 'ok');
+        return;
+      }
+
+      if (role === 'advertiser') {
+        state.adPortal.draftAdvertiser = user.name || state.adPortal.draftAdvertiser;
+        state.adPortal.draftPhone = user.phone || state.adPortal.draftPhone;
+        state.adPortal.draftEmail = user.email || state.adPortal.draftEmail;
+        actions.openAdPortal(true);
+        showToast(`أهلاً بك يا ${user.name} في بوابة الإعلانات الممولة ✅`, 'ok');
+        return;
+      }
+
+      // Customer role
+      state.role = 'customer';
+      state.onboarding.active = false;
+      state.portalTab = 'shops';
+      state.portalShopCode = '';
+      setTab('portal');
+      showToast(`أهلاً بك يا ${user.name}! اختر المحل للشراء أو متابعة جهازك ⏱️`, 'ok');
+    },
     obBack() {
       const prevMap = {
-        shop_phone: 'welcome',
-        shop_setup: 'shop_phone',
+        role_auth: 'welcome',
+        shop_phone: 'role_auth',
+        shop_setup: state.onboarding.phone ? 'role_auth' : 'shop_phone',
         shop_plan: 'shop_setup',
         tech_login: 'welcome'
       };
+      state.onboarding.authError = '';
       state.onboarding.step = prevMap[state.onboarding.step] || 'welcome';
       render();
     },
@@ -7115,16 +7760,7 @@
       showToast(`تم التحويل إلى ${prof.flag} ${prof.name} (${prof.currency})`, 'ok');
     },
     obStartShop() {
-      const iso = (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
-      const prof = DB.getCountryProfile(iso);
-      state.onboarding.countryIso = prof.code;
-      state.onboarding.currency = prof.currency;
-      state.onboarding.countryCode = prof.dial;
-      state.onboarding.shopName = state.settings ? state.settings.shopName : '';
-      state.onboarding.address = state.settings ? state.settings.address : '';
-      state.onboarding.ownerPin = state.settings ? state.settings.ownerPin : '';
-      state.onboarding.step = 'shop_phone';
-      render();
+      actions.obRequireAuth('owner');
     },
     obSelectCountry(isoCode) {
       const prof = DB.getCountryProfile(isoCode);
@@ -7213,16 +7849,13 @@
       showToast(`تم الدخول كفني: ${techName} (الأرباح مخفية)`, 'ok');
     },
     obEnterAsCustomer() {
-      state.onboarding.active = false;
-      try { localStorage.setItem('siyanati_onboarded', '1'); } catch (e) {}
-      state.portalTab = 'shops';
-      state.portalShopCode = '';
-      setTab('portal');
-      showToast('أهلاً بك! اختر المحل للشراء أو لمتابعة جهازك ⏱️', 'info');
+      actions.obRequireAuth('customer');
     },
     replayOnboarding() {
+      state.authUser = null;
       state.onboarding.active = true;
       state.onboarding.step = 'welcome';
+      state.onboarding.authError = '';
       state.activeDetailId = null;
       renderDetailModal();
       updateHeaderAndNav();
@@ -7302,28 +7935,30 @@
       state.onboarding.countryCode = state.settings.countryCode;
     }
 
+    // ALWAYS open strictly on the main Program Interface (4-card Welcome screen)
+    // unless an explicit #dev-console hash is opened by the developer
     const params = new URLSearchParams(location.search);
     const trackCode = params.get('track');
-    const shopParam = params.get('shop');
-    let hasOnboarded = false;
-    try { hasOnboarded = localStorage.getItem('siyanati_onboarded') === '1'; } catch (e) {}
-
+    state.authUser = null;
     if (location.hash === '#dev-console') {
       state.admin.view = 'login';
       state.onboarding.active = false;
-    } else if (trackCode || shopParam) {
-      state.portalTab = 'track';
-      state.portalShopCode = (shopParam || state.settings.shopCode || 'SH-1001').toUpperCase();
+    } else {
+      state.admin.view = 'closed';
+      state.onboarding.active = true;
+      state.onboarding.step = 'welcome';
+      state.tab = 'home';
       if (trackCode) {
         state.portalTrackMode = 'receipt';
         state.portalQuery = trackCode;
       }
-      state.tab = 'portal';
-      state.onboarding.active = false;
-    } else if (!hasOnboarded) {
-      state.onboarding.active = true;
-      state.onboarding.step = 'welcome';
     }
+
+    // Keep draggable ad box safely within viewport on resize
+    window.addEventListener('resize', () => {
+      const slot = document.getElementById('sponsored-ad-slot');
+      if (slot) applySavedAdWidgetPosition(slot);
+    });
 
     // Discreet keyboard shortcut (Ctrl+Shift+D) + brand icon 5-tap trigger + idle auto-lock
     document.addEventListener('keydown', (ev) => {
@@ -7346,17 +7981,8 @@
     setInterval(tickAllCountdowns, 1000);
     setInterval(autoConfirmExpiredDeliveries, 60000);
 
-    // Rotate sponsored ads cleanly every 8 seconds (updates only #sponsored-ad-slot)
-    setInterval(() => {
-      if (state.admin.view === 'closed' && state.tab !== 'ads' && !state.adWidget.minimized) {
-        const countryIso = (state.settings && state.settings.countryIso) || DB.detectCountryOffline();
-        const activeAds = DB.getActiveAdsForDisplay(countryIso, getCurrentAudienceForAds());
-        if (activeAds.length > 1) {
-          state.adWidget.index = (state.adWidget.index + 1) % activeAds.length;
-          renderSponsoredAdWidget();
-        }
-      }
-    }, 8000);
+    // Permanent sponsored ads duration (15s/30s/60s) & interval cooldown (2h/1.5h/1h) ticker
+    setInterval(tickSponsoredAdPlayback, 1000);
 
     // Developer console 30-minute idle auto-lock
     setInterval(() => {
