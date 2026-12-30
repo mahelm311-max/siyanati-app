@@ -3644,7 +3644,7 @@
       return `
         <div class="ob-wrap">
           <div class="ob-topbar">
-            <button type="button" class="ob-back-btn" onclick="SiyanatiApp.closeAdmin()">→ خروج</button>
+            <button type="button" class="ob-back-btn" onclick="SiyanatiApp.closeAdmin()">→ العودة للرئيسية</button>
             <span class="ob-version-tag">🛡️ بوابة المطورين المشفّرة</span>
           </div>
           <div class="ob-card dev-auth-card">
@@ -3759,7 +3759,7 @@
           <div class="admin-owner-pill ${isPrimary ? 'primary-dev' : ''}">
             ${isPrimary ? '👑' : '🛡️'} ${esc(activeDev.name)} — ${isPrimary ? 'المطور الرئيسي' : 'مطور مشارك'}
           </div>
-          <button type="button" class="ob-back-btn" onclick="SiyanatiApp.closeAdmin()">🔒 خروج آمن</button>
+          <button type="button" class="ob-back-btn" onclick="SiyanatiApp.adminLogout()">🔒 خروج آمن</button>
         </div>
 
         <div class="dev-console-banner">
@@ -6588,7 +6588,7 @@
       render();
       window.scrollTo({ top: 0, behavior: 'instant' });
     },
-    closeAdmin() {
+    adminLogout() {
       const active = getActiveDeveloper();
       if (active) {
         DB.addDevAuditLog({
@@ -6598,14 +6598,46 @@
           summary: 'تسجيل خروج آمن من لوحة المطورين'
         });
       }
+      state.admin.view = 'login';
+      state.admin.activeDevId = '';
+      state.admin.pendingDevId = '';
+      state.admin.showPassword = false;
+      state.admin.editingDevId = '';
+      state.admin.totpSetupSecret = '';
+      state.admin.totpSetupDevId = '';
+      updateHeaderAndNav();
+      render();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      showToast('🔒 تم تسجيل الخروج الآمن من لوحة المطورين', 'info');
+    },
+    closeAdmin() {
+      const active = getActiveDeveloper();
+      if (active) {
+        DB.addDevAuditLog({
+          type: 'logout',
+          actorEmail: active.email,
+          actorName: active.name,
+          summary: 'إغلاق بوابة المطورين والعودة للتطبيق'
+        });
+      }
       state.admin.view = 'closed';
       state.admin.activeDevId = '';
       state.admin.pendingDevId = '';
       state.admin.editingDevId = '';
       state.admin.totpSetupSecret = '';
       state.admin.totpSetupDevId = '';
+      if (location.hash === '#dev-console') {
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+      }
+      let hasOnboarded = false;
+      try { hasOnboarded = localStorage.getItem('siyanati_onboarded') === '1'; } catch (e) {}
+      if (!hasOnboarded || !(state.settings && state.settings.shopName)) {
+        state.onboarding.active = true;
+        state.onboarding.step = 'welcome';
+      }
       updateHeaderAndNav();
       render();
+      window.scrollTo({ top: 0, behavior: 'instant' });
     },
     adminTogglePassVis() {
       state.admin.showPassword = !state.admin.showPassword;
@@ -7330,7 +7362,7 @@
     setInterval(() => {
       if (state.admin.view === 'dashboard' && state.admin.lastActivityAt) {
         if (Date.now() - state.admin.lastActivityAt > DEV_IDLE_TIMEOUT_MS) {
-          actions.closeAdmin();
+          actions.adminLogout();
           showToast('🔒 تم قفل لوحة المطورين تلقائياً بعد 30 دقيقة من الخمول', 'info');
         }
       }
