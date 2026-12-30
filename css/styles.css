@@ -4097,6 +4097,33 @@ html[dir="ltr"] .sponsored-ad-slot:not(.has-custom-pos) {
   gap: 8px;
   flex-wrap: wrap;
 }
+.app-header .brand-wrap {
+  min-width: 0;
+  overflow: hidden;
+  flex: 1 1 auto;
+}
+.app-header .brand-text {
+  min-width: 0;
+  overflow: hidden;
+}
+.app-header .brand-sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app-header .header-actions {
+  gap: 5px;
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .app-header .support-pill,
+  .app-header .gemini-pill,
+  .app-header .logout-pill {
+    padding: 0 7px !important;
+    font-size: 11px;
+    min-width: auto;
+  }
+}
 
 .print-area { display: none; }
 

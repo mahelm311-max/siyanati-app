@@ -2960,12 +2960,10 @@
   }
 
   function getActiveCustomerPlanId() {
-    if (state.authUser && state.authUser.customerPlan) return state.authUser.customerPlan;
-    try {
-      return localStorage.getItem('siyanati_guest_cust_plan') || 'cust_free';
-    } catch (e) {
-      return 'cust_free';
+    if (state.authUser && state.authUser.id) {
+      return state.authUser.customerPlan || 'cust_free';
     }
+    return 'cust_free';
   }
 
   function renderCustomerPlansAndRecommendations(allShops, countryIso, cur) {
