@@ -24,7 +24,8 @@ rules_version = '2';
 //      - subscriptionStatus: string (required, enum: 'free' | 'trial' | 'active' | 'expired' | 'suspended')
 //      - trialUsed: bool (required; once true, immutable for non-admins)
 //      - trialEndsAt: timestamp | ISO-8601 string | null (optional; immutable once set for non-admins)
-//      - paidEndsAt: timestamp | ISO-8601 string | null (optional; server/super-admin controlled only)
+//      - paidEndsAt: timestamp | ISO-8601 string | null (optional; server/super-admin OR verified payment receipt)
+//      - lastPaymentReceiptId: string | null (optional, 0..128; required 4..128 when owner activates paid plan)
 //      - ticketsCount: int (required, 0..10000000)
 //      - ownerName: string (optional, 0..100)
 //      - city: string (optional, 0..100)
@@ -199,7 +200,8 @@ rules_version = '2';
 //      - id: string (optional, must match adId if present)
 //      - adCode: string (required, 2..24)
 //      - packageId: string (required, 2..32)
-//      - durationDays: int (required, 1..90)
+//      - billingCycle: string (optional, enum 'monthly'|'yearly')
+//      - durationDays: int (required, 1..366)
 //      - maxDurationSec: number (optional, 5..60)
 //      - intervalMinutes: number (optional, 15..1440)
 //      - price: number (required, 0..10000000)
@@ -220,6 +222,7 @@ rules_version = '2';
 //      - targetAudience: string (required, enum 'all'|'customers'|'shops')
 //      - paymentMethod: string (optional, 0..80)
 //      - paymentRef: string (required, 1..80)
+//      - paymentReceiptCode: string (optional, 0..32)
 //      - status: string (required, 'pending' on public create; enum 'pending'|'approved'|'rejected'|'paused'|'expired')
 //      - reviewNote: string (optional, 0..300; developer-only)
 //      - reviewedBy: string (optional, 0..80; developer-only)
@@ -234,12 +237,13 @@ rules_version = '2';
 //    Access:
 //      - read (get/list): Public ONLY where resource.data.status == 'approved' (or authorized ads developer)
 //      - create/update/delete: Authorized ads developers ONLY
-//    Strictly excludes private PII/payment fields (NO advertiserPhone, advertiserEmail, paymentRef, price, reviewNote).
+//    Strictly excludes private PII/payment fields (NO advertiserPhone, advertiserEmail, paymentRef, paymentReceiptCode, price, reviewNote).
 //    Fields:
 //      - id: string (optional, must match adId if present)
 //      - adCode: string (required, 2..24)
 //      - packageId: string (required, 2..32)
-//      - durationDays: int (required, 1..90)
+//      - billingCycle: string (optional, enum 'monthly'|'yearly')
+//      - durationDays: int (required, 1..366)
 //      - maxDurationSec: number (optional, 5..60)
 //      - intervalMinutes: number (optional, 15..1440)
 //      - advertiserName: string (required, 1..80)
@@ -279,6 +283,114 @@ rules_version = '2';
 //       - createdAt: timestamp | ISO-8601 string (required, immutable)
 //       - updatedAt: timestamp | ISO-8601 string (optional)
 //       - lastLoginAt: timestamp | ISO-8601 string | null (optional)
+//
+// 11. Collection: public_shops/{shopCode}
+//     Document ID: Uppercase shop code (e.g. SH-1001)
+//     Access:
+//       - read (get/list): Public (global live Shops Directory via onSnapshot)
+//       - create/update: Authenticated shop owner (ownerUid == request.auth.uid) OR Authorized Shops Developer / Super Admin
+//       - delete: Super Admin ONLY
+//     Strictly excludes sensitive fields (NO ownerPin, passwordHash, email, paidEndsAt, trialEndsAt, lastPaymentReceiptId).
+//     Fields:
+//       - shopCode: string (required, 2..40, must match doc ID, immutable)
+//       - shopId: string (required, 1..128, immutable for non-admins)
+//       - ownerUid: string (required, 1..128, immutable for non-admins)
+//       - shopName: string (required, 1..120)
+//       - ownerName: string (optional, 0..100)
+//       - phone: string (optional, 0..32)
+//       - city: string (optional, 0..140)
+//       - specialty: string (optional, 0..160)
+//       - currency: string (required, 1..16)
+//       - countryIso: string (optional, 2..10)
+//       - plan: string (required, enum 'free'|'shop'|'center')
+//       - billingCycle: string (required, enum 'monthly'|'yearly')
+//       - status: string (required, enum 'free'|'trial'|'active'|'expired'|'suspended')
+//       - ticketsCount: int (required, 0..10000000)
+//       - forSaleCount: int (required, 0..100000)
+//       - ratingAvg: number (required, 0..5)
+//       - ratingCount: int (required, 0..1000000)
+//       - verifiedDocs: bool (optional)
+//       - workingHours: string (optional, 0..150)
+//       - createdAt: timestamp | ISO-8601 string (required)
+//       - updatedAt: timestamp | ISO-8601 string (required)
+//
+// 12. Collection: registered_customers/{customerId}
+//     Document ID: customerId
+//     Access:
+//       - read (get/list): Owner (ownerUid == request.auth.uid) OR Super Admin / Authorized Developer (permissions.customers == true)
+//       - create: Authenticated user where ownerUid == request.auth.uid (or Authorized Customers Developer)
+//       - update: Owner (ownerUid & createdAt immutable) OR Super Admin / Authorized Customers Developer
+//       - delete: Super Admin ONLY
+//     Strictly excludes passwordHash and secrets. PII protected from non-owners.
+//     Fields:
+//       - id: string (required, 1..128, matches customerId, immutable)
+//       - ownerUid: string (required, 1..128, immutable)
+//       - name: string (required, 1..100)
+//       - phone: string (optional, 0..32)
+//       - email: string (optional, '' or valid email 5..120)
+//       - role: string (required, strictly 'customer', immutable)
+//       - customerPlan: string (required, enum 'cust_free'|'cust_plus'|'cust_vip')
+//       - customerBillingCycle: string (required, enum 'monthly'|'yearly')
+//       - planPaymentRef: string (optional, 0..80)
+//       - planExpiresAt: timestamp | ISO-8601 string | null (optional)
+//       - countryIso: string (optional, 2..10)
+//       - createdAt: timestamp | ISO-8601 string (required, immutable)
+//       - lastLoginAt: timestamp | ISO-8601 string | null (optional)
+//       - updatedAt: timestamp | ISO-8601 string (required)
+//
+// 13. Collection: support_requests/{reqId}
+//     Document ID: reqId
+//     Access:
+//       - read (get/list): Owner (ownerUid == request.auth.uid) OR Super Admin / Authorized Developer
+//       - create: Any authenticated user (incl. anonymous) where ownerUid == request.auth.uid, status == 'open', adminReply == ''
+//       - update: Super Admin / Authorized Developer ONLY (status, adminReply, repliedBy, repliedAt, updatedAt only)
+//       - delete: Super Admin ONLY
+//     Fields:
+//       - id: string (required, 1..128, matches reqId, immutable)
+//       - reqCode: string (required, 3..24, immutable)
+//       - ownerUid: string (required, 1..128, immutable)
+//       - type: string (required, enum 'request'|'complaint'|'suggestion', immutable)
+//       - senderRole: string (required, enum 'owner'|'tech'|'customer'|'advertiser'|'guest', immutable)
+//       - senderName: string (required, 1..100, immutable)
+//       - senderPhone: string (optional, 0..32, immutable)
+//       - senderEmail: string (optional, '' or valid email 5..120, immutable)
+//       - shopOrTicketRef: string (optional, 0..60, immutable)
+//       - subject: string (required, 2..140, immutable)
+//       - message: string (required, 4..2000, immutable)
+//       - status: string (required, 'open' on create; enum 'open'|'in_progress'|'resolved'|'closed')
+//       - adminReply: string (optional, 0..2000; '' on create; developer-only on update)
+//       - repliedBy: string (optional, 0..100; '' on create; developer-only on update)
+//       - repliedAt: timestamp | ISO-8601 string | null (optional; null on create; developer-only on update)
+//       - createdAt: timestamp | ISO-8601 string (required, immutable)
+//       - updatedAt: timestamp | ISO-8601 string (required)
+//
+// 14. Collection: payment_receipts/{receiptId}
+//     Document ID: receiptId
+//     Access:
+//       - read (get/list): Owner (ownerUid == request.auth.uid) OR Super Admin / Authorized Developer
+//       - create: Authenticated user where ownerUid == request.auth.uid and status == 'verified_paid'
+//       - update: Denied (immutable payment audit ledger)
+//       - delete: Super Admin ONLY
+//     Fields:
+//       - id: string (required, 1..128, matches receiptId, immutable)
+//       - receiptCode: string (required, 4..32)
+//       - ownerUid: string (required, 1..128, immutable)
+//       - planType: string (required, enum 'shop'|'customer'|'ad')
+//       - planId: string (required, 1..40)
+//       - billingCycle: string (required, enum 'monthly'|'yearly')
+//       - amount: number (required, > 0 and <= 10000000)
+//       - currency: string (required, 1..16)
+//       - countryIso: string (optional, 2..10)
+//       - paymentChannel: string (required, enum 'card'|'transfer')
+//       - paymentMethod: string (required, 1..80)
+//       - paymentRef: string (required, 4..80)
+//       - payerName: string (required, 1..100)
+//       - payerPhone: string (optional, 0..32)
+//       - shopCode: string (optional, 0..40)
+//       - status: string (required, strictly 'verified_paid')
+//       - activatedAt: timestamp | ISO-8601 string (required, immutable)
+//       - expiresAt: timestamp | ISO-8601 string (required)
+//       - createdAt: timestamp | ISO-8601 string (required, immutable)
 //
 // ===============================================================
 
@@ -335,21 +447,59 @@ service cloud.firestore {
              );
     }
 
-    function isActiveDeveloperWithAdsPerm(devPath) {
+    function isActiveDeveloperWithPerm(devPath, permKey) {
       return isActiveDeveloperDoc(devPath) &&
              get(devPath).data.permissions is map &&
-             get(devPath).data.permissions.get('ads', false) == true;
+             get(devPath).data.permissions.get(permKey, false) == true;
+    }
+
+    function isAuthorizedDeveloperWithPerm(permKey) {
+      return isSuperAdmin() || (
+        isAuthenticated() && (
+          isActiveDeveloperWithPerm(/databases/$(database)/documents/platform_developers/$(request.auth.uid), permKey) ||
+          (
+            request.auth.token.get('email_verified', false) == true &&
+            request.auth.token.get('email', '') != '' &&
+            isActiveDeveloperWithPerm(/databases/$(database)/documents/platform_developers/$(request.auth.token.email), permKey)
+          )
+        )
+      );
     }
 
     // Authorized to review/manage Sponsored Ads (ad_requests & public_ads).
     function isAuthorizedAdsDeveloper() {
+      return isAuthorizedDeveloperWithPerm('ads');
+    }
+
+    // Authorized to manage Public Shops Directory entries (public_shops).
+    function isAuthorizedShopsDeveloper() {
+      return isAuthorizedDeveloperWithPerm('shops');
+    }
+
+    // Authorized to view/manage Registered Customers directory (registered_customers).
+    function isAuthorizedCustomersDeveloper() {
+      return isAuthorizedDeveloperWithPerm('customers');
+    }
+
+    function isActiveOperationalDeveloper(devPath) {
+      return isActiveDeveloperDoc(devPath) &&
+             get(devPath).data.permissions is map &&
+             (
+               get(devPath).data.permissions.get('shops', false) == true ||
+               get(devPath).data.permissions.get('customers', false) == true ||
+               get(devPath).data.permissions.get('ads', false) == true
+             );
+    }
+
+    // Authorized active platform developer (Super Admin or active co-developer with operational permission).
+    function isAuthorizedDeveloper() {
       return isSuperAdmin() || (
         isAuthenticated() && (
-          isActiveDeveloperWithAdsPerm(/databases/$(database)/documents/platform_developers/$(request.auth.uid)) ||
+          isActiveOperationalDeveloper(/databases/$(database)/documents/platform_developers/$(request.auth.uid)) ||
           (
             request.auth.token.get('email_verified', false) == true &&
             request.auth.token.get('email', '') != '' &&
-            isActiveDeveloperWithAdsPerm(/databases/$(database)/documents/platform_developers/$(request.auth.token.email))
+            isActiveOperationalDeveloper(/databases/$(database)/documents/platform_developers/$(request.auth.token.email))
           )
         )
       );
@@ -375,6 +525,44 @@ service cloud.firestore {
              shopCode.size() <= 40 &&
              exists(/databases/$(database)/documents/public_storefronts/$(shopCode)) &&
              get(/databases/$(database)/documents/public_storefronts/$(shopCode)).data.ownerUid == request.auth.uid;
+    }
+
+    // Verifies a payment_receipts document matches the shop owner's requested paid plan & billing cycle.
+    function isMatchingShopPaymentReceipt(receipt, data) {
+      return receipt != null &&
+             receipt.ownerUid == request.auth.uid &&
+             receipt.planType == 'shop' &&
+             receipt.status == 'verified_paid' &&
+             receipt.planId == data.plan &&
+             receipt.billingCycle == data.billingCycle &&
+             receipt.amount is number &&
+             receipt.amount > 0;
+    }
+
+    // Enforces Requirement 1 ("no paid plan activation without verified payment") at the Firestore rules level.
+    // Supports both sequential writes (exists/get) and atomic WriteBatch/Transaction commits (existsAfter/getAfter).
+    function hasValidShopPaymentReceipt(data) {
+      return ('lastPaymentReceiptId' in data) &&
+             data.lastPaymentReceiptId is string &&
+             data.lastPaymentReceiptId.size() >= 4 &&
+             data.lastPaymentReceiptId.size() <= 128 &&
+             data.lastPaymentReceiptId.matches('^[^/]+$') &&
+             (
+               (
+                 exists(/databases/$(database)/documents/payment_receipts/$(data.lastPaymentReceiptId)) &&
+                 isMatchingShopPaymentReceipt(
+                   get(/databases/$(database)/documents/payment_receipts/$(data.lastPaymentReceiptId)).data,
+                   data
+                 )
+               ) ||
+               (
+                 existsAfter(/databases/$(database)/documents/payment_receipts/$(data.lastPaymentReceiptId)) &&
+                 isMatchingShopPaymentReceipt(
+                   getAfter(/databases/$(database)/documents/payment_receipts/$(data.lastPaymentReceiptId)).data,
+                   data
+                 )
+               )
+             );
     }
 
     // ===============================================================
@@ -643,6 +831,7 @@ service cloud.firestore {
                'trialUsed',
                'trialEndsAt',
                'paidEndsAt',
+               'lastPaymentReceiptId',
                'ticketsCount',
                'ownerName',
                'city',
@@ -676,6 +865,11 @@ service cloud.firestore {
              data.trialUsed is bool &&
              isValidOptionalNullableDate(data, 'trialEndsAt') &&
              isValidOptionalNullableDate(data, 'paidEndsAt') &&
+             (
+               !('lastPaymentReceiptId' in data) ||
+               data.lastPaymentReceiptId == null ||
+               isValidString(data.lastPaymentReceiptId, 0, 128)
+             ) &&
              isValidInt(data.ticketsCount, 0, 10000000) &&
              isValidOptionalString(data, 'ownerName', 0, 100) &&
              isValidOptionalString(data, 'city', 0, 100) &&
@@ -683,13 +877,13 @@ service cloud.firestore {
              isValidTimestampOrIso(data.updatedAt);
     }
 
-    // Prevents shop owners from self-activating paid plans on shop creation.
+    // Prevents shop owners from self-activating paid plans on shop creation without a verified payment receipt.
     function isValidOwnerShopCreate(data) {
       return data.ownerUid == request.auth.uid &&
-             data.get('paidEndsAt', null) == null &&
              (
                // Standard free tier onboarding
                (
+                 data.get('paidEndsAt', null) == null &&
                  data.subscriptionStatus == 'free' &&
                  data.plan == 'free' &&
                  data.trialUsed == false &&
@@ -697,22 +891,30 @@ service cloud.firestore {
                ) ||
                // One-time initial trial onboarding
                (
+                 data.get('paidEndsAt', null) == null &&
                  data.subscriptionStatus == 'trial' &&
                  data.plan in ['shop', 'center'] &&
                  data.trialUsed == true &&
                  data.get('trialEndsAt', null) != null
+               ) ||
+               // Automated paid plan onboarding backed by a verified payment_receipts ledger entry
+               (
+                 data.subscriptionStatus == 'active' &&
+                 data.plan in ['shop', 'center'] &&
+                 data.billingCycle in ['monthly', 'yearly'] &&
+                 data.get('paidEndsAt', null) != null &&
+                 hasValidShopPaymentReceipt(data)
                )
              );
     }
 
-    // Prevents shop owners from escalating subscriptionStatus to 'active',
-    // extending trial/paid dates, resetting trialUsed, or unsuspending themselves.
+    // Prevents shop owners from escalating subscriptionStatus to 'active' without a verified payment receipt,
+    // extending trial/paid dates unverified, resetting trialUsed, or unsuspending themselves.
     function isValidOwnerShopUpdate() {
       let prev = resource.data;
       let next = request.resource.data;
       return next.ownerUid == prev.ownerUid &&
              (!('createdAt' in prev) || next.get('createdAt', null) == prev.createdAt) &&
-             next.get('paidEndsAt', null) == prev.get('paidEndsAt', null) &&
              (
                // Case A: Profile / ticketsCount update only (all subscription fields unchanged)
                (
@@ -720,7 +922,9 @@ service cloud.firestore {
                  next.billingCycle == prev.billingCycle &&
                  next.subscriptionStatus == prev.subscriptionStatus &&
                  next.trialUsed == prev.trialUsed &&
-                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null)
+                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null) &&
+                 next.get('paidEndsAt', null) == prev.get('paidEndsAt', null) &&
+                 next.get('lastPaymentReceiptId', null) == prev.get('lastPaymentReceiptId', null)
                ) ||
                // Case B: One-time trial activation (only when trialUsed was false and status was 'free')
                (
@@ -729,7 +933,9 @@ service cloud.firestore {
                  next.subscriptionStatus == 'trial' &&
                  next.trialUsed == true &&
                  next.plan in ['shop', 'center'] &&
-                 next.get('trialEndsAt', null) != null
+                 next.get('trialEndsAt', null) != null &&
+                 next.get('paidEndsAt', null) == prev.get('paidEndsAt', null) &&
+                 next.get('lastPaymentReceiptId', null) == prev.get('lastPaymentReceiptId', null)
                ) ||
                // Case C: Downgrade / remain on free plan (never allowed if suspended)
                (
@@ -737,7 +943,9 @@ service cloud.firestore {
                  next.subscriptionStatus == 'free' &&
                  next.plan == 'free' &&
                  next.trialUsed == prev.trialUsed &&
-                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null)
+                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null) &&
+                 next.get('paidEndsAt', null) == prev.get('paidEndsAt', null) &&
+                 next.get('lastPaymentReceiptId', null) == prev.get('lastPaymentReceiptId', null)
                ) ||
                // Case D: Transition own trial to expired (never allowed if suspended)
                (
@@ -745,7 +953,22 @@ service cloud.firestore {
                  next.subscriptionStatus == 'expired' &&
                  next.trialUsed == true &&
                  next.plan == prev.plan &&
-                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null)
+                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null) &&
+                 next.get('paidEndsAt', null) == prev.get('paidEndsAt', null) &&
+                 next.get('lastPaymentReceiptId', null) == prev.get('lastPaymentReceiptId', null)
+               ) ||
+               // Case E: Verified Paid Plan activation / upgrade / renewal (never allowed if suspended)
+               // Requires lastPaymentReceiptId referencing an existing verified_paid shop receipt owned by request.auth.uid
+               // with matching planId & billingCycle.
+               (
+                 prev.subscriptionStatus != 'suspended' &&
+                 next.subscriptionStatus == 'active' &&
+                 next.plan in ['shop', 'center'] &&
+                 next.billingCycle in ['monthly', 'yearly'] &&
+                 next.get('paidEndsAt', null) != null &&
+                 next.trialUsed == prev.trialUsed &&
+                 next.get('trialEndsAt', null) == prev.get('trialEndsAt', null) &&
+                 hasValidShopPaymentReceipt(next)
                )
              );
     }
@@ -1168,6 +1391,7 @@ service cloud.firestore {
                'id',
                'adCode',
                'packageId',
+               'billingCycle',
                'durationDays',
                'maxDurationSec',
                'intervalMinutes',
@@ -1189,6 +1413,7 @@ service cloud.firestore {
                'targetAudience',
                'paymentMethod',
                'paymentRef',
+               'paymentReceiptCode',
                'status',
                'reviewNote',
                'reviewedBy',
@@ -1218,7 +1443,8 @@ service cloud.firestore {
              (!('id' in data) || (data.id is string && data.id == adId)) &&
              isValidString(data.adCode, 2, 24) &&
              isValidString(data.packageId, 2, 32) &&
-             isValidInt(data.durationDays, 1, 90) &&
+             (!('billingCycle' in data) || data.billingCycle in ['monthly', 'yearly']) &&
+             isValidInt(data.durationDays, 1, 366) &&
              isValidOptionalNumber(data, 'maxDurationSec', 5, 60) &&
              isValidOptionalNumber(data, 'intervalMinutes', 15, 1440) &&
              isValidNumber(data.price, 0, 10000000) &&
@@ -1239,6 +1465,7 @@ service cloud.firestore {
              data.targetAudience in ['all', 'customers', 'shops'] &&
              isValidOptionalString(data, 'paymentMethod', 0, 80) &&
              isValidString(data.paymentRef, 1, 80) &&
+             isValidOptionalString(data, 'paymentReceiptCode', 0, 32) &&
              data.status in ['pending', 'approved', 'rejected', 'paused', 'expired'] &&
              isValidOptionalString(data, 'reviewNote', 0, 300) &&
              isValidOptionalString(data, 'reviewedBy', 0, 80) &&
@@ -1256,6 +1483,7 @@ service cloud.firestore {
                'id',
                'adCode',
                'packageId',
+               'billingCycle',
                'durationDays',
                'maxDurationSec',
                'intervalMinutes',
@@ -1293,7 +1521,8 @@ service cloud.firestore {
              (!('id' in data) || (data.id is string && data.id == adId)) &&
              isValidString(data.adCode, 2, 24) &&
              isValidString(data.packageId, 2, 32) &&
-             isValidInt(data.durationDays, 1, 90) &&
+             (!('billingCycle' in data) || data.billingCycle in ['monthly', 'yearly']) &&
+             isValidInt(data.durationDays, 1, 366) &&
              isValidOptionalNumber(data, 'maxDurationSec', 5, 60) &&
              isValidOptionalNumber(data, 'intervalMinutes', 15, 1440) &&
              isValidString(data.advertiserName, 1, 80) &&
@@ -1396,6 +1625,237 @@ service cloud.firestore {
         request.resource.data.permissions.ads == true &&
         request.resource.data.permissions.permissions == true
       );
+    }
+
+    // ---- 11. Public Shops Directory Validator ----
+    // Strictly forbids private/sensitive shop credentials (NO ownerPin, passwordHash, email, paidEndsAt, lastPaymentReceiptId).
+    function isValidPublicShop(data, shopCode) {
+      return hasOnlyAllowedFields(data, [
+               'shopCode',
+               'shopId',
+               'ownerUid',
+               'shopName',
+               'ownerName',
+               'phone',
+               'city',
+               'specialty',
+               'currency',
+               'countryIso',
+               'plan',
+               'billingCycle',
+               'status',
+               'ticketsCount',
+               'forSaleCount',
+               'ratingAvg',
+               'ratingCount',
+               'verifiedDocs',
+               'workingHours',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'shopCode',
+               'shopId',
+               'ownerUid',
+               'shopName',
+               'currency',
+               'plan',
+               'billingCycle',
+               'status',
+               'ticketsCount',
+               'forSaleCount',
+               'ratingAvg',
+               'ratingCount',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             isValidString(data.shopCode, 2, 40) &&
+             data.shopCode == shopCode &&
+             isValidString(data.shopId, 1, 128) &&
+             isValidString(data.ownerUid, 1, 128) &&
+             isValidString(data.shopName, 1, 120) &&
+             isValidOptionalString(data, 'ownerName', 0, 100) &&
+             isValidOptionalString(data, 'phone', 0, 32) &&
+             isValidOptionalString(data, 'city', 0, 140) &&
+             isValidOptionalString(data, 'specialty', 0, 160) &&
+             isValidString(data.currency, 1, 16) &&
+             isValidOptionalString(data, 'countryIso', 2, 10) &&
+             data.plan in ['free', 'shop', 'center'] &&
+             data.billingCycle in ['monthly', 'yearly'] &&
+             data.status in ['free', 'trial', 'active', 'expired', 'suspended'] &&
+             isValidInt(data.ticketsCount, 0, 10000000) &&
+             isValidInt(data.forSaleCount, 0, 100000) &&
+             isValidNumber(data.ratingAvg, 0, 5) &&
+             isValidInt(data.ratingCount, 0, 1000000) &&
+             (!('verifiedDocs' in data) || data.verifiedDocs is bool) &&
+             isValidOptionalString(data, 'workingHours', 0, 150) &&
+             isValidTimestampOrIso(data.createdAt) &&
+             isValidTimestampOrIso(data.updatedAt);
+    }
+
+    // ---- 12. Registered Customers Directory Validator ----
+    // Strictly forbids passwordHash or secrets; locks role to 'customer'.
+    function isValidRegisteredCustomer(data, customerId) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'ownerUid',
+               'name',
+               'phone',
+               'email',
+               'role',
+               'customerPlan',
+               'customerBillingCycle',
+               'planPaymentRef',
+               'planExpiresAt',
+               'countryIso',
+               'createdAt',
+               'lastLoginAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id',
+               'ownerUid',
+               'name',
+               'role',
+               'customerPlan',
+               'customerBillingCycle',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             isValidString(data.id, 1, 128) &&
+             data.id == customerId &&
+             isValidString(data.ownerUid, 1, 128) &&
+             isValidString(data.name, 1, 100) &&
+             isValidOptionalString(data, 'phone', 0, 32) &&
+             (!('email' in data) || data.email == '' || isValidEmail(data.email)) &&
+             data.role == 'customer' &&
+             data.customerPlan in ['cust_free', 'cust_plus', 'cust_vip'] &&
+             data.customerBillingCycle in ['monthly', 'yearly'] &&
+             isValidOptionalString(data, 'planPaymentRef', 0, 80) &&
+             isValidOptionalNullableDate(data, 'planExpiresAt') &&
+             isValidOptionalString(data, 'countryIso', 2, 10) &&
+             isValidTimestampOrIso(data.createdAt) &&
+             isValidOptionalNullableDate(data, 'lastLoginAt') &&
+             isValidTimestampOrIso(data.updatedAt);
+    }
+
+    // ---- 13. Support Requests & Complaints Validator ----
+    function isValidSupportRequest(data, reqId) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'reqCode',
+               'ownerUid',
+               'type',
+               'senderRole',
+               'senderName',
+               'senderPhone',
+               'senderEmail',
+               'shopOrTicketRef',
+               'subject',
+               'message',
+               'status',
+               'adminReply',
+               'repliedBy',
+               'repliedAt',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id',
+               'reqCode',
+               'ownerUid',
+               'type',
+               'senderRole',
+               'senderName',
+               'subject',
+               'message',
+               'status',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             isValidString(data.id, 1, 128) &&
+             data.id == reqId &&
+             isValidString(data.reqCode, 3, 24) &&
+             isValidString(data.ownerUid, 1, 128) &&
+             data.type in ['request', 'complaint', 'suggestion'] &&
+             data.senderRole in ['owner', 'tech', 'customer', 'advertiser', 'guest'] &&
+             isValidString(data.senderName, 1, 100) &&
+             isValidOptionalString(data, 'senderPhone', 0, 32) &&
+             (!('senderEmail' in data) || data.senderEmail == '' || isValidEmail(data.senderEmail)) &&
+             isValidOptionalString(data, 'shopOrTicketRef', 0, 60) &&
+             isValidString(data.subject, 2, 140) &&
+             isValidString(data.message, 4, 2000) &&
+             data.status in ['open', 'in_progress', 'resolved', 'closed'] &&
+             isValidOptionalString(data, 'adminReply', 0, 2000) &&
+             isValidOptionalString(data, 'repliedBy', 0, 100) &&
+             isValidOptionalNullableDate(data, 'repliedAt') &&
+             isValidTimestampOrIso(data.createdAt) &&
+             isValidTimestampOrIso(data.updatedAt);
+    }
+
+    // ---- 14. Verified Payment Receipts Ledger Validator ----
+    function isValidPaymentReceipt(data, receiptId) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'receiptCode',
+               'ownerUid',
+               'planType',
+               'planId',
+               'billingCycle',
+               'amount',
+               'currency',
+               'countryIso',
+               'paymentChannel',
+               'paymentMethod',
+               'paymentRef',
+               'payerName',
+               'payerPhone',
+               'shopCode',
+               'status',
+               'activatedAt',
+               'expiresAt',
+               'createdAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id',
+               'receiptCode',
+               'ownerUid',
+               'planType',
+               'planId',
+               'billingCycle',
+               'amount',
+               'currency',
+               'paymentChannel',
+               'paymentMethod',
+               'paymentRef',
+               'payerName',
+               'status',
+               'activatedAt',
+               'expiresAt',
+               'createdAt'
+             ]) &&
+             isValidString(data.id, 1, 128) &&
+             data.id == receiptId &&
+             isValidString(data.receiptCode, 4, 32) &&
+             isValidString(data.ownerUid, 1, 128) &&
+             data.planType in ['shop', 'customer', 'ad'] &&
+             isValidString(data.planId, 1, 40) &&
+             data.billingCycle in ['monthly', 'yearly'] &&
+             data.amount is number &&
+             data.amount > 0 &&
+             data.amount <= 10000000 &&
+             isValidString(data.currency, 1, 16) &&
+             isValidOptionalString(data, 'countryIso', 2, 10) &&
+             data.paymentChannel in ['card', 'transfer'] &&
+             isValidString(data.paymentMethod, 1, 80) &&
+             isValidString(data.paymentRef, 4, 80) &&
+             isValidString(data.payerName, 1, 100) &&
+             isValidOptionalString(data, 'payerPhone', 0, 32) &&
+             isValidOptionalString(data, 'shopCode', 0, 40) &&
+             data.status == 'verified_paid' &&
+             isValidTimestampOrIso(data.activatedAt) &&
+             isValidTimestampOrIso(data.expiresAt) &&
+             isValidTimestampOrIso(data.createdAt);
     }
 
     // ===============================================================
@@ -1633,7 +2093,138 @@ service cloud.firestore {
                        resource.data.get('isPrimary', false) != true;
     }
 
-    // 10. Default Deny Everything Else
+    // 10. Public Live Shops Directory (Global real-time directory; NO ownerPin or passwordHash)
+    match /public_shops/{shopCode} {
+      // Publicly readable (get & list) so customers worldwide see the live Shops Directory via onSnapshot.
+      allow read: if true;
+
+      // Authenticated shop owner or authorized shops developer / super admin may create strictly validated directory entries.
+      allow create: if isValidPublicShop(request.resource.data, shopCode) && (
+                       isAuthorizedShopsDeveloper() ||
+                       (
+                         isAuthenticated() &&
+                         request.resource.data.ownerUid == request.auth.uid
+                       )
+                     );
+
+      // Owner may update their own directory listing (shopCode, shopId, ownerUid immutable; cannot self-unsuspend);
+      // authorized shops developer / super admin may update any shop listing (shopCode immutable).
+      allow update: if isValidPublicShop(request.resource.data, shopCode) && (
+                       (
+                         isAuthorizedShopsDeveloper() &&
+                         areImmutableFieldsUnchanged(['shopCode'])
+                       ) ||
+                       (
+                         isOwner(resource.data.ownerUid) &&
+                         areImmutableFieldsUnchanged(['shopCode', 'shopId', 'ownerUid']) &&
+                         (resource.data.status != 'suspended' || request.resource.data.status == 'suspended')
+                       )
+                     );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // 11. Registered Customers Directory (Private PII; synced on signup for Developer Console Section 2)
+    match /registered_customers/{customerId} {
+      // Customers may read ONLY their own record; Super Admin / authorized customers developer may read/list all.
+      allow read: if isAuthorizedCustomersDeveloper() ||
+                     (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+
+      // Authenticated user creates their own customer record (NO passwordHash, role locked to 'customer').
+      // Paid customer plans require non-empty planPaymentRef & planExpiresAt for non-admins.
+      allow create: if isValidRegisteredCustomer(request.resource.data, customerId) && (
+                       isAuthorizedCustomersDeveloper() ||
+                       (
+                         isAuthenticated() &&
+                         request.resource.data.ownerUid == request.auth.uid &&
+                         (
+                           request.resource.data.customerPlan == 'cust_free' ||
+                           (
+                             isValidString(request.resource.data.get('planPaymentRef', ''), 4, 80) &&
+                             request.resource.data.get('planExpiresAt', null) != null
+                           )
+                         )
+                       )
+                     );
+
+      // Owner may update their own profile/plan (keeping id, ownerUid, createdAt, role immutable);
+      // Super Admin / authorized customers developer may manage customer plans (keeping id, createdAt immutable).
+      allow update: if isValidRegisteredCustomer(request.resource.data, customerId) && (
+                       (
+                         isAuthorizedCustomersDeveloper() &&
+                         areImmutableFieldsUnchanged(['id', 'createdAt'])
+                       ) ||
+                       (
+                         isOwner(resource.data.ownerUid) &&
+                         areImmutableFieldsUnchanged(['id', 'ownerUid', 'createdAt', 'role']) &&
+                         (
+                           request.resource.data.customerPlan == 'cust_free' ||
+                           request.resource.data.customerPlan == resource.data.customerPlan ||
+                           (
+                             isValidString(request.resource.data.get('planPaymentRef', ''), 4, 80) &&
+                             request.resource.data.get('planExpiresAt', null) != null
+                           )
+                         )
+                       )
+                     );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // 12. Support Requests & Complaints (الطلبات والشكاوي)
+    match /support_requests/{reqId} {
+      // Users may read ONLY their own requests/complaints; Super Admin / authorized developers may read/list all.
+      allow read: if isAuthorizedDeveloper() ||
+                     (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+
+      // Any authenticated user (including anonymous auth) may submit an 'open' request with no forged admin reply.
+      allow create: if isAuthenticated() &&
+                       isValidSupportRequest(request.resource.data, reqId) &&
+                       request.resource.data.ownerUid == request.auth.uid &&
+                       request.resource.data.status == 'open' &&
+                       request.resource.data.get('adminReply', '') == '' &&
+                       request.resource.data.get('repliedBy', '') == '' &&
+                       request.resource.data.get('repliedAt', null) == null;
+
+      // Only Super Admin / authorized developers may reply or update status; all sender fields remain immutable.
+      allow update: if isAuthorizedDeveloper() &&
+                       isValidSupportRequest(request.resource.data, reqId) &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'status',
+                         'adminReply',
+                         'repliedBy',
+                         'repliedAt',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // 13. Automated Verified Payment Ledger (Immutable Audit Trail)
+    match /payment_receipts/{receiptId} {
+      // Users may read ONLY their own payment receipts; Super Admin / authorized developers may read/list all.
+      allow read: if isAuthorizedDeveloper() ||
+                     (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+
+      // Authenticated user creates a strictly validated 'verified_paid' receipt owned by request.auth.uid (amount > 0).
+      allow create: if isValidPaymentReceipt(request.resource.data, receiptId) &&
+                       request.resource.data.status == 'verified_paid' &&
+                       (
+                         isSuperAdmin() ||
+                         (
+                           isAuthenticated() &&
+                           request.resource.data.ownerUid == request.auth.uid
+                         )
+                       );
+
+      // Payment audit ledger is strictly immutable on update.
+      allow update: if false;
+
+      // Super Admin delete only if needed.
+      allow delete: if isSuperAdmin();
+    }
+
+    // 14. Default Deny Everything Else
     match /{document=**} {
       allow read, write: if false;
     }

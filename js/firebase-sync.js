@@ -3,6 +3,7 @@
 
   const LS_FB_KEY = 'siyanati_fb_config_v1';
   const LS_SHOP_ID_KEY = 'siyanati_shop_uid_v1';
+  const LS_OUTBOX_KEY = 'siyanati_cloud_outbox_v1';
   const FB_VER = '10.14.1';
 
   let fbApp = null;
@@ -10,7 +11,45 @@
   let fbDb = null;
   let connected = false;
   let lastError = '';
+  let lastSyncAt = '';
   let sdkLoaded = false;
+  let bc = null;
+  let activeUnsubs = [];
+  let devUnsubs = [];
+  let syncListeners = [];
+
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      bc = new BroadcastChannel('siyanati_realtime_sync_v13');
+    }
+  } catch (e) {}
+
+  function notifyLocalChange(channel, payload) {
+    try {
+      if (bc) bc.postMessage({ channel, payload, at: Date.now() });
+    } catch (e) {}
+  }
+
+  function onRealtimeEvent(cb) {
+    if (typeof cb !== 'function') return;
+    syncListeners.push(cb);
+    if (bc) {
+      bc.onmessage = (ev) => {
+        const data = ev && ev.data;
+        if (!data) return;
+        syncListeners.forEach((fn) => {
+          try { fn(data.channel, data.payload, 'broadcast'); } catch (e) {}
+        });
+      };
+    }
+  }
+
+  function emitRealtime(channel, payload, source) {
+    lastSyncAt = new Date().toISOString();
+    syncListeners.forEach((fn) => {
+      try { fn(channel, payload, source || 'cloud'); } catch (e) {}
+    });
+  }
 
   function getSavedConfig() {
     try {
@@ -43,6 +82,7 @@
 
   function clearConfig() {
     localStorage.removeItem(LS_FB_KEY);
+    stopAllListeners();
     connected = false;
     fbApp = null;
     fbAuth = null;
@@ -57,6 +97,68 @@
       try { localStorage.setItem(LS_SHOP_ID_KEY, id); } catch (e) {}
     }
     return id;
+  }
+
+  function getCurrentUid() {
+    if (fbAuth && fbAuth.currentUser && fbAuth.currentUser.uid) return fbAuth.currentUser.uid;
+    return getLocalShopId();
+  }
+
+  function getShopDocId() {
+    if (fbAuth && fbAuth.currentUser && fbAuth.currentUser.uid) {
+      return 'shop_' + fbAuth.currentUser.uid;
+    }
+    return getLocalShopId();
+  }
+
+  // ==================== OFFLINE OUTBOX QUEUE (AUTO-FLUSH WHEN ONLINE) ====================
+  function readOutbox() {
+    try {
+      const raw = localStorage.getItem(LS_OUTBOX_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeOutbox(list) {
+    try {
+      localStorage.setItem(LS_OUTBOX_KEY, JSON.stringify((list || []).slice(-120)));
+    } catch (e) {}
+  }
+
+  function enqueueOutbox(op, payload) {
+    const q = readOutbox();
+    q.push({ op, payload, at: new Date().toISOString() });
+    writeOutbox(q);
+  }
+
+  async function flushOutbox() {
+    if (!connected || !fbDb || !navigator.onLine) return 0;
+    const q = readOutbox();
+    if (!q.length) return 0;
+    const remaining = [];
+    let flushed = 0;
+    for (const item of q) {
+      let ok = false;
+      try {
+        if (item.op === 'customer') ok = await syncRegisteredCustomer(item.payload, true);
+        else if (item.op === 'public_shop') ok = await syncPublicShop(item.payload, true);
+        else if (item.op === 'support') ok = await syncSupportRequest(item.payload, true);
+        else if (item.op === 'payment') ok = await syncPaymentReceipt(item.payload, true);
+        else if (item.op === 'ad_request') ok = await submitPublicAdRequest(item.payload, true);
+        else if (item.op === 'public_ad') ok = await syncPublicAd(item.payload, true);
+        else ok = true;
+      } catch (e) {
+        ok = false;
+      }
+      if (ok) flushed++;
+      else remaining.push(item);
+    }
+    writeOutbox(remaining);
+    if (flushed > 0) lastSyncAt = new Date().toISOString();
+    return flushed;
   }
 
   function loadScript(src) {
@@ -102,17 +204,17 @@
         await fbDb.enablePersistence({ synchronizeTabs: true });
       } catch (e) {}
 
-      // Sign in anonymously if no user signed in yet (for shop device ownership)
       if (!fbAuth.currentUser) {
         try {
           await fbAuth.signInAnonymously();
         } catch (authErr) {
-          // Anonymous auth might not be enabled yet; public tracking still works
           console.warn('Firebase anonymous auth skipped:', authErr.message);
         }
       }
       connected = true;
       lastError = '';
+      lastSyncAt = new Date().toISOString();
+      flushOutbox().catch(() => {});
       return { connected: true, projectId: cfg.projectId };
     } catch (err) {
       connected = false;
@@ -121,20 +223,312 @@
     }
   }
 
-  function getShopDocId() {
-    if (fbAuth && fbAuth.currentUser && fbAuth.currentUser.uid) {
-      return 'shop_' + fbAuth.currentUser.uid;
+  // Silently attempt Firebase Email/Password auth when Developer logs in (if enabled in Firebase project)
+  async function tryDeveloperFirebaseAuth(email, password) {
+    if (!connected || !fbAuth || !email || !password) return false;
+    try {
+      await fbAuth.signInWithEmailAndPassword(email, password);
+      return true;
+    } catch (e) {
+      return false;
     }
-    return getLocalShopId();
+  }
+
+  // ==================== REAL-TIME LIVE LISTENERS (WORLDWIDE SYNC) ====================
+  function stopAllListeners() {
+    activeUnsubs.forEach((u) => { try { if (typeof u === 'function') u(); } catch (e) {} });
+    activeUnsubs = [];
+    stopDeveloperListeners();
+  }
+
+  function stopDeveloperListeners() {
+    devUnsubs.forEach((u) => { try { if (typeof u === 'function') u(); } catch (e) {} });
+    devUnsubs = [];
+  }
+
+  function startGlobalListeners() {
+    if (!connected || !fbDb) return;
+    activeUnsubs.forEach((u) => { try { if (typeof u === 'function') u(); } catch (e) {} });
+    activeUnsubs = [];
+
+    // 1. Live Public Shops Directory (Egypt, Gulf, Worldwide)
+    try {
+      const u1 = fbDb.collection('public_shops').orderBy('updatedAt', 'desc').limit(200).onSnapshot(
+        (snap) => {
+          const list = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+          emitRealtime('public_shops', list, 'cloud');
+        },
+        () => {}
+      );
+      activeUnsubs.push(u1);
+    } catch (e) {}
+
+    // 2. Live Approved Sponsored Ads
+    try {
+      const u2 = fbDb.collection('public_ads').where('status', '==', 'approved').limit(40).onSnapshot(
+        (snap) => {
+          const list = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+          emitRealtime('public_ads', list, 'cloud');
+        },
+        () => {}
+      );
+      activeUnsubs.push(u2);
+    } catch (e) {}
+
+    // 3. Live User's Own Support Requests / Complaints (to see Developer Replies instantly!)
+    try {
+      const uid = fbAuth && fbAuth.currentUser ? fbAuth.currentUser.uid : '';
+      if (uid) {
+        const u3 = fbDb.collection('support_requests').where('ownerUid', '==', uid).limit(50).onSnapshot(
+          (snap) => {
+            const list = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+            emitRealtime('support_requests', list, 'cloud');
+          },
+          () => {}
+        );
+        activeUnsubs.push(u3);
+      }
+    } catch (e) {}
+  }
+
+  function startDeveloperListeners() {
+    if (!connected || !fbDb) return;
+    stopDeveloperListeners();
+
+    // 1. Live Registered Customers
+    try {
+      const u1 = fbDb.collection('registered_customers').orderBy('createdAt', 'desc').limit(300).onSnapshot(
+        (snap) => {
+          const list = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+          emitRealtime('registered_customers', list, 'cloud');
+        },
+        () => {}
+      );
+      devUnsubs.push(u1);
+    } catch (e) {}
+
+    // 2. Live Support Requests & Complaints (ALL users)
+    try {
+      const u2 = fbDb.collection('support_requests').orderBy('createdAt', 'desc').limit(200).onSnapshot(
+        (snap) => {
+          const list = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+          emitRealtime('support_requests', list, 'cloud');
+        },
+        () => {}
+      );
+      devUnsubs.push(u2);
+    } catch (e) {}
+
+    // 3. Live Ad Requests
+    try {
+      const u3 = fbDb.collection('ad_requests').orderBy('createdAt', 'desc').limit(150).onSnapshot(
+        (snap) => {
+          const list = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+          emitRealtime('ad_requests', list, 'cloud');
+        },
+        () => {}
+      );
+      devUnsubs.push(u3);
+    } catch (e) {}
+
+    // 4. Live Shops
+    try {
+      const u4 = fbDb.collection('shops').orderBy('updatedAt', 'desc').limit(200).onSnapshot(
+        (snap) => {
+          const list = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+          emitRealtime('shops', list, 'cloud');
+        },
+        () => {}
+      );
+      devUnsubs.push(u4);
+    } catch (e) {}
+  }
+
+  // ==================== CLOUD WRITE-THROUGH OPERATIONS ====================
+
+  async function syncRegisteredCustomer(user, fromOutbox) {
+    if (!user || !user.id) return false;
+    notifyLocalChange('registered_customers', [user]);
+    if (!connected || !fbDb) {
+      if (!fromOutbox) enqueueOutbox('customer', user);
+      return false;
+    }
+    try {
+      const uid = getCurrentUid();
+      const now = new Date().toISOString();
+      await fbDb.collection('registered_customers').doc(String(user.id)).set({
+        id: String(user.id),
+        ownerUid: uid,
+        name: String(user.name || 'عميل').slice(0, 100),
+        phone: String(user.phone || '').slice(0, 32),
+        email: String(user.email || '').slice(0, 120),
+        role: 'customer',
+        customerPlan: ['cust_free', 'cust_plus', 'cust_vip'].includes(user.customerPlan) ? user.customerPlan : 'cust_free',
+        customerBillingCycle: user.customerBillingCycle === 'yearly' ? 'yearly' : 'monthly',
+        planPaymentRef: String(user.planPaymentRef || '').slice(0, 80),
+        planExpiresAt: user.planExpiresAt || null,
+        countryIso: String(user.countryIso || 'EG').slice(0, 10),
+        createdAt: user.createdAt || now,
+        lastLoginAt: user.lastLoginAt || now,
+        updatedAt: now
+      }, { merge: true });
+      lastSyncAt = now;
+      return true;
+    } catch (e) {
+      if (!fromOutbox) enqueueOutbox('customer', user);
+      return false;
+    }
+  }
+
+  async function syncPublicShop(shop, fromOutbox) {
+    if (!shop || !shop.shopCode || !shop.shopName) return false;
+    notifyLocalChange('public_shops', [shop]);
+    if (!connected || !fbDb) {
+      if (!fromOutbox) enqueueOutbox('public_shop', shop);
+      return false;
+    }
+    try {
+      const uid = getCurrentUid();
+      const shopCode = String(shop.shopCode).trim().toUpperCase().slice(0, 40);
+      const now = new Date().toISOString();
+      await fbDb.collection('public_shops').doc(shopCode).set({
+        shopCode,
+        shopId: String(shop.id || getShopDocId()).slice(0, 128),
+        ownerUid: uid,
+        shopName: String(shop.shopName || '').slice(0, 120),
+        ownerName: String(shop.ownerName || '').slice(0, 100),
+        phone: String(shop.phone || '').slice(0, 32),
+        city: String(shop.city || '').slice(0, 140),
+        specialty: String(shop.specialty || 'صيانة موبايلات ولابتوب وإلكترونيات').slice(0, 160),
+        currency: String(shop.currency || 'ج.م').slice(0, 16),
+        countryIso: String(shop.countryIso || 'EG').slice(0, 10),
+        plan: ['free', 'shop', 'center'].includes(shop.plan) ? shop.plan : 'free',
+        billingCycle: shop.billingCycle === 'yearly' ? 'yearly' : 'monthly',
+        status: ['free', 'trial', 'active', 'expired', 'suspended'].includes(shop.status) ? shop.status : 'free',
+        ticketsCount: Math.max(0, Number(shop.ticketsCount) || 0),
+        forSaleCount: Math.max(0, Number(shop.forSaleCount) || 0),
+        ratingAvg: Math.max(0, Math.min(5, Number(shop.ratingAvg) || 0)),
+        ratingCount: Math.max(0, Number(shop.ratingCount) || 0),
+        verifiedDocs: Boolean(shop.verifiedDocs),
+        workingHours: String(shop.workingHours || '').slice(0, 150),
+        createdAt: shop.joinedAt || shop.createdAt || now,
+        updatedAt: now
+      }, { merge: true });
+      lastSyncAt = now;
+      return true;
+    } catch (e) {
+      if (!fromOutbox) enqueueOutbox('public_shop', shop);
+      return false;
+    }
+  }
+
+  async function syncSupportRequest(req, fromOutbox) {
+    if (!req || !req.id) return false;
+    notifyLocalChange('support_requests', [req]);
+    if (!connected || !fbDb) {
+      if (!fromOutbox) enqueueOutbox('support', req);
+      return false;
+    }
+    try {
+      const uid = getCurrentUid();
+      const now = new Date().toISOString();
+      await fbDb.collection('support_requests').doc(String(req.id)).set({
+        id: String(req.id),
+        reqCode: String(req.reqCode || 'REQ-1001').slice(0, 24),
+        ownerUid: req.ownerUid || uid,
+        type: ['request', 'complaint', 'suggestion'].includes(req.type) ? req.type : 'request',
+        senderRole: ['owner', 'tech', 'customer', 'advertiser', 'guest'].includes(req.senderRole) ? req.senderRole : 'guest',
+        senderName: String(req.senderName || 'مستخدم').slice(0, 100),
+        senderPhone: String(req.senderPhone || '').slice(0, 32),
+        senderEmail: String(req.senderEmail || '').slice(0, 120),
+        shopOrTicketRef: String(req.shopOrTicketRef || '').slice(0, 60),
+        subject: String(req.subject || '').slice(0, 140),
+        message: String(req.message || '').slice(0, 2000),
+        status: ['open', 'in_progress', 'resolved', 'closed'].includes(req.status) ? req.status : 'open',
+        adminReply: String(req.adminReply || '').slice(0, 2000),
+        repliedBy: String(req.repliedBy || '').slice(0, 100),
+        repliedAt: req.repliedAt || null,
+        createdAt: req.createdAt || now,
+        updatedAt: now
+      }, { merge: true });
+      lastSyncAt = now;
+      return true;
+    } catch (e) {
+      if (!fromOutbox) enqueueOutbox('support', req);
+      return false;
+    }
+  }
+
+  async function syncPaymentReceipt(receipt, fromOutbox) {
+    if (!receipt || !receipt.id) return false;
+    notifyLocalChange('payment_receipts', [receipt]);
+    if (!connected || !fbDb) {
+      if (!fromOutbox) enqueueOutbox('payment', receipt);
+      return false;
+    }
+    try {
+      const uid = getCurrentUid();
+      const now = new Date().toISOString();
+      await fbDb.collection('payment_receipts').doc(String(receipt.id)).set({
+        id: String(receipt.id),
+        receiptCode: String(receipt.receiptCode || '').slice(0, 32),
+        ownerUid: uid,
+        planType: ['shop', 'customer', 'ad'].includes(receipt.planType) ? receipt.planType : 'shop',
+        planId: String(receipt.planId || '').slice(0, 40),
+        billingCycle: receipt.billingCycle === 'yearly' ? 'yearly' : 'monthly',
+        amount: Math.max(0.01, Number(receipt.amount) || 1),
+        currency: String(receipt.currency || 'ج.م').slice(0, 16),
+        countryIso: String(receipt.countryIso || 'EG').slice(0, 10),
+        paymentChannel: receipt.paymentChannel === 'card' ? 'card' : 'transfer',
+        paymentMethod: String(receipt.paymentMethod || '').slice(0, 80),
+        paymentRef: String(receipt.paymentRef || '').slice(0, 80),
+        payerName: String(receipt.payerName || '').slice(0, 100),
+        payerPhone: String(receipt.payerPhone || '').slice(0, 32),
+        shopCode: String(receipt.shopCode || '').slice(0, 40),
+        status: 'verified_paid',
+        activatedAt: receipt.activatedAt || now,
+        expiresAt: receipt.expiresAt || now,
+        createdAt: receipt.createdAt || now
+      });
+      lastSyncAt = now;
+      return true;
+    } catch (e) {
+      if (!fromOutbox) enqueueOutbox('payment', receipt);
+      return false;
+    }
   }
 
   async function syncShop(settings, ticketsCount) {
+    if (!settings || !settings.shopName) return false;
+    const forSaleCount = (global.SiyanatiDB && typeof global.SiyanatiDB.getInventory === 'function')
+      ? global.SiyanatiDB.getInventory().filter((it) => it.forSale).length
+      : 0;
+    syncPublicShop({
+      id: getShopDocId(),
+      shopCode: settings.shopCode || 'SH-1001',
+      shopName: settings.shopName,
+      ownerName: settings.ownerFullName || settings.ownerName || 'صاحب المحل',
+      phone: settings.phone || '',
+      city: settings.area || settings.address || '',
+      specialty: settings.specialty || 'صيانة موبايلات ولابتوب وإلكترونيات',
+      currency: settings.currency || 'ج.م',
+      countryIso: settings.countryIso || 'EG',
+      plan: settings.plan || 'free',
+      billingCycle: settings.billingCycle || 'monthly',
+      status: settings.subscriptionStatus || (settings.plan === 'free' ? 'free' : 'active'),
+      ticketsCount: Number(ticketsCount) || 0,
+      forSaleCount,
+      verifiedDocs: Boolean(settings.commercialReg || settings.taxCard || settings.businessLicense),
+      workingHours: settings.workingHours || '',
+      createdAt: settings.createdAt || new Date().toISOString()
+    }).catch(() => {});
+
     if (!connected || !fbDb) return false;
     try {
-      const uid = fbAuth && fbAuth.currentUser ? fbAuth.currentUser.uid : null;
+      const uid = getCurrentUid();
       const shopId = getShopDocId();
-      await fbDb.collection('shops').doc(shopId).set({
-        ownerUid: uid || shopId,
+      const payload = {
+        ownerUid: uid,
         shopName: settings.shopName || '',
         phone: settings.phone || '',
         address: settings.address || '',
@@ -149,7 +543,12 @@
         paidEndsAt: settings.paidEndsAt || null,
         ticketsCount: Number(ticketsCount) || 0,
         updatedAt: new Date().toISOString()
-      }, { merge: true });
+      };
+      if (settings.lastPaymentReceiptId) {
+        payload.lastPaymentReceiptId = String(settings.lastPaymentReceiptId);
+      }
+      await fbDb.collection('shops').doc(shopId).set(payload, { merge: true });
+      lastSyncAt = payload.updatedAt;
       return true;
     } catch (e) {
       console.warn('syncShop failed:', e.message);
@@ -161,7 +560,6 @@
     if (!connected || !fbDb || !ticket) return false;
     try {
       const shopId = getShopDocId();
-      // 1. Private ticket doc (strip heavy base64 photos to keep Firestore 100% free & fast)
       const privateCopy = Object.assign({}, ticket, {
         photos: [],
         photosCount: (ticket.photos || []).length,
@@ -169,7 +567,6 @@
       });
       await fbDb.collection('shops').doc(shopId).collection('tickets').doc(ticket.id).set(privateCopy, { merge: true });
 
-      // 2. Public-safe tracking mirror (strictly NO partsCost, NO lockPin, NO lockPattern, NO raw pickupPin, NO internal notes)
       const publicCode = String(ticket.ticketNo || ticket.id).trim().toUpperCase();
       const handoverSummary = ticket.handover ? {
         pinVerified: Boolean(ticket.handover.pinVerified),
@@ -209,6 +606,7 @@
         createdAt: ticket.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString()
       }, { merge: true });
+      lastSyncAt = new Date().toISOString();
       return true;
     } catch (e) {
       console.warn('syncTicket failed:', e.message);
@@ -219,10 +617,9 @@
   async function syncPublicStorefront(settings, forSaleItems) {
     if (!connected || !fbDb || !settings) return false;
     try {
-      const uid = fbAuth && fbAuth.currentUser ? fbAuth.currentUser.uid : null;
+      const uid = getCurrentUid();
       const shopId = getShopDocId();
       const shopCode = String(settings.shopCode || 'SH-1001').trim().toUpperCase();
-      // Strictly publish ONLY forSale items and NEVER buyPrice
       const safeProducts = (Array.isArray(forSaleItems) ? forSaleItems : [])
         .filter((it) => Boolean(it && it.forSale))
         .slice(0, 120)
@@ -238,7 +635,7 @@
           forSale: true
         }));
       await fbDb.collection('public_storefronts').doc(shopCode).set({
-        ownerUid: uid || shopId,
+        ownerUid: uid,
         shopId,
         shopCode,
         shopName: String(settings.shopName || '').slice(0, 120),
@@ -246,6 +643,7 @@
         products: safeProducts,
         updatedAt: new Date().toISOString()
       }, { merge: true });
+      lastSyncAt = new Date().toISOString();
       return true;
     } catch (e) {
       console.warn('syncPublicStorefront failed:', e.message);
@@ -374,24 +772,60 @@
     }
   }
 
-  async function fetchAllShopsForAdmin() {
+  async function fetchAllPublicShops() {
     if (!connected || !fbDb) return null;
     try {
-      const snap = await fbDb.collection('shops').orderBy('updatedAt', 'desc').limit(200).get();
+      const snap = await fbDb.collection('public_shops').orderBy('updatedAt', 'desc').limit(200).get();
       return snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
     } catch (e) {
       return null;
     }
   }
 
-  async function submitPublicAdRequest(ad) {
-    if (!connected || !fbDb || !ad || !ad.id) return false;
+  async function fetchAllShopsForAdmin() {
+    if (!connected || !fbDb) return null;
+    try {
+      const snap = await fbDb.collection('shops').orderBy('updatedAt', 'desc').limit(200).get();
+      return snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+    } catch (e) {
+      return await fetchAllPublicShops();
+    }
+  }
+
+  async function fetchRegisteredCustomersForAdmin() {
+    if (!connected || !fbDb) return null;
+    try {
+      const snap = await fbDb.collection('registered_customers').orderBy('createdAt', 'desc').limit(300).get();
+      return snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function fetchAllSupportRequestsForAdmin() {
+    if (!connected || !fbDb) return null;
+    try {
+      const snap = await fbDb.collection('support_requests').orderBy('createdAt', 'desc').limit(200).get();
+      return snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function submitPublicAdRequest(ad, fromOutbox) {
+    if (!ad || !ad.id) return false;
+    notifyLocalChange('ad_requests', [ad]);
+    if (!connected || !fbDb) {
+      if (!fromOutbox) enqueueOutbox('ad_request', ad);
+      return false;
+    }
     try {
       await fbDb.collection('ad_requests').doc(String(ad.id)).set({
         id: String(ad.id),
         adCode: String(ad.adCode || '').slice(0, 24),
         packageId: String(ad.packageId || 'featured_7d').slice(0, 32),
-        durationDays: Math.max(1, Math.min(90, Number(ad.durationDays) || 7)),
+        billingCycle: ad.billingCycle === 'yearly' ? 'yearly' : 'monthly',
+        durationDays: Math.max(1, Math.min(366, Number(ad.durationDays) || 30)),
         maxDurationSec: Math.max(5, Math.min(60, Number(ad.maxDurationSec) || 15)),
         intervalMinutes: Math.max(15, Math.min(1440, Number(ad.intervalMinutes) || 120)),
         price: Math.max(0, Number(ad.price) || 0),
@@ -412,19 +846,27 @@
         targetAudience: String(ad.targetAudience || 'all').slice(0, 20),
         paymentMethod: String(ad.paymentMethod || '').slice(0, 80),
         paymentRef: String(ad.paymentRef || '').slice(0, 80),
+        paymentReceiptCode: String(ad.paymentReceiptCode || '').slice(0, 32),
         status: 'pending',
         createdAt: ad.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString()
       });
+      lastSyncAt = new Date().toISOString();
       return true;
     } catch (e) {
+      if (!fromOutbox) enqueueOutbox('ad_request', ad);
       console.warn('submitPublicAdRequest failed:', e.message);
       return false;
     }
   }
 
-  async function syncPublicAd(ad) {
-    if (!connected || !fbDb || !ad || !ad.id) return false;
+  async function syncPublicAd(ad, fromOutbox) {
+    if (!ad || !ad.id) return false;
+    notifyLocalChange('public_ads', [ad]);
+    if (!connected || !fbDb) {
+      if (!fromOutbox) enqueueOutbox('public_ad', ad);
+      return false;
+    }
     try {
       const id = String(ad.id);
       if (ad.status === 'approved') {
@@ -432,7 +874,8 @@
           id,
           adCode: String(ad.adCode || '').slice(0, 24),
           packageId: String(ad.packageId || 'featured_7d'),
-          durationDays: Number(ad.durationDays) || 7,
+          billingCycle: ad.billingCycle === 'yearly' ? 'yearly' : 'monthly',
+          durationDays: Math.max(1, Math.min(366, Number(ad.durationDays) || 30)),
           maxDurationSec: Math.max(5, Math.min(60, Number(ad.maxDurationSec) || 15)),
           intervalMinutes: Math.max(15, Math.min(1440, Number(ad.intervalMinutes) || 120)),
           advertiserName: String(ad.advertiserName || '').slice(0, 80),
@@ -464,8 +907,10 @@
         expiresAt: ad.expiresAt || null,
         updatedAt: new Date().toISOString()
       }, { merge: true }).catch(() => {});
+      lastSyncAt = new Date().toISOString();
       return true;
     } catch (e) {
+      if (!fromOutbox) enqueueOutbox('public_ad', ad);
       console.warn('syncPublicAd failed:', e.message);
       return false;
     }
@@ -484,12 +929,22 @@
   async function fetchAllAdRequestsForAdmin() {
     if (!connected || !fbDb) return null;
     try {
-      const snap = await fbDb.collection('ad_requests').orderBy('createdAt', 'desc').limit(100).get();
+      const snap = await fbDb.collection('ad_requests').orderBy('createdAt', 'desc').limit(150).get();
       return snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
     } catch (e) {
       return null;
     }
   }
+
+  global.addEventListener('online', () => {
+    if (!connected) {
+      init().then((res) => {
+        if (res && res.connected) startGlobalListeners();
+      }).catch(() => {});
+    } else {
+      flushOutbox().catch(() => {});
+    }
+  });
 
   global.SiyanatiCloud = {
     getSavedConfig,
@@ -498,7 +953,20 @@
     isConfigured: () => Boolean(getSavedConfig()),
     isConnected: () => connected,
     getLastError: () => lastError,
+    getLastSyncAt: () => lastSyncAt,
+    getPendingOutboxCount: () => readOutbox().length,
     init,
+    tryDeveloperFirebaseAuth,
+    onRealtimeEvent,
+    startGlobalListeners,
+    startDeveloperListeners,
+    stopDeveloperListeners,
+    stopAllListeners,
+    flushOutbox,
+    syncRegisteredCustomer,
+    syncPublicShop,
+    syncSupportRequest,
+    syncPaymentReceipt,
     syncShop,
     syncTicket,
     syncPublicStorefront,
@@ -508,7 +976,10 @@
     fetchPublicTicket,
     submitPublicCustomerApproval,
     submitPublicDeliveryResponse,
+    fetchAllPublicShops,
     fetchAllShopsForAdmin,
+    fetchRegisteredCustomersForAdmin,
+    fetchAllSupportRequestsForAdmin,
     submitPublicAdRequest,
     syncPublicAd,
     fetchPublicAds,

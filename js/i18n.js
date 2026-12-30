@@ -349,7 +349,24 @@
     'سنوي': 'Yearly',
     'شهر مجاناً 🎁': '1 Month Free 🎁',
     '🛍️ متاح في متجر العملاء': '🛍️ Visible in Customer Store',
-    'مجاني • مساعدة نصية فقط': 'Free • Text Help Only'
+    'مجاني • مساعدة نصية فقط': 'Free • Text Help Only',
+    '📩 الشكاوى': '📩 Support',
+    'الطلبات والشكاوي': 'Requests & Complaints',
+    '5. الطلبات والشكاوي': '5. Requests & Complaints',
+    'مركز الطلبات والشكاوي — صيانتي': 'Requests & Complaints Center',
+    'تقديم طلب أو شكوى': 'New Request / Complaint',
+    'متابعة طلباتي والردود': 'Track Replies',
+    'إرسال الطلب / الشكوى لإدارة صيانتي': 'Submit Request / Complaint',
+    '💳 سداد وتفعيل تلقائي الآن': '💳 Pay & Auto-Activate Now',
+    'مشترك ومفعّل تلقائياً ✅': 'Subscribed & Active ✅',
+    '💳 الانتقال للسداد والتفعيل التلقائي ←': '💳 Proceed to Pay & Auto-Activate →',
+    '💳 بطاقة بنكية (تفعيل فوري)': '💳 Card Payment (Instant)',
+    '📲 تحويل فوري موثّق (إيصال)': '📲 Verified Transfer (Receipt)',
+    'إلغاء والبقاء على الباقة المجانية': 'Cancel & Stay on Free Plan',
+    '🔄 تحديث سحابي فوري': '🔄 Instant Cloud Sync',
+    '✅ تم السداد وتفعيل الباقة تلقائياً': '✅ Payment Verified & Plan Auto-Activated',
+    '🚀 البدء باستخدام الباقة الآن': '🚀 Start Using Plan Now',
+    'مجاني • إرشاد بالخطوات': 'Free • Step-by-Step Guide'
   };
 
   // Partial pattern replacements for dynamic strings in English mode

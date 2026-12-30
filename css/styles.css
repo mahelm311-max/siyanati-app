@@ -4076,6 +4076,27 @@ html[dir="ltr"] .sponsored-ad-slot:not(.has-custom-pos) {
   justify-content: flex-end;
   margin: -4px 0 12px;
 }
+.support-pill {
+  width: auto !important;
+  min-width: 72px;
+  padding: 0 10px !important;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #FDE68A !important;
+  border-color: rgba(251, 191, 36, 0.42) !important;
+  background: rgba(245, 158, 11, 0.14) !important;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.support-pill:hover {
+  background: rgba(245, 158, 11, 0.24) !important;
+  border-color: rgba(251, 191, 36, 0.72) !important;
+}
+.support-type-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 
 .print-area { display: none; }
 

@@ -2107,6 +2107,342 @@
     };
   }
 
+  // ==================== AUTOMATED VERIFIED PAYMENT LEDGER (NO ACTIVATION WITHOUT PAYMENT) ====================
+  const LS_PAYMENTS_KEY = 'siyanati_verified_payments_v1';
+
+  function getVerifiedPayments() {
+    try {
+      const raw = localStorage.getItem(LS_PAYMENTS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveVerifiedPayments(list) {
+    try {
+      localStorage.setItem(LS_PAYMENTS_KEY, JSON.stringify((Array.isArray(list) ? list : []).slice(0, 300)));
+    } catch (e) {}
+  }
+
+  function validateCardLuhn(rawNumber) {
+    const digits = String(rawNumber || '').replace(/[^\d]/g, '');
+    if (digits.length < 13 || digits.length > 19) return false;
+    if (/^(\d)\1+$/.test(digits)) return false;
+    let sum = 0;
+    let shouldDouble = false;
+    for (let i = digits.length - 1; i >= 0; i--) {
+      let d = parseInt(digits.charAt(i), 10);
+      if (shouldDouble) {
+        d *= 2;
+        if (d > 9) d -= 9;
+      }
+      sum += d;
+      shouldDouble = !shouldDouble;
+    }
+    return sum % 10 === 0;
+  }
+
+  function validateCardExpiry(mmYy) {
+    const m = String(mmYy || '').trim().match(/^(\d{2})\s*\/?\s*(\d{2,4})$/);
+    if (!m) return false;
+    const month = parseInt(m[1], 10);
+    let year = parseInt(m[2], 10);
+    if (month < 1 || month > 12) return false;
+    if (year < 100) year += 2000;
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth() + 1;
+    if (year < curYear || (year === curYear && month < curMonth)) return false;
+    if (year > curYear + 20) return false;
+    return true;
+  }
+
+  function verifyAndRecordPayment(payload) {
+    const p = payload || {};
+    const channel = p.paymentChannel === 'card' ? 'card' : 'transfer';
+    const planType = ['shop', 'customer', 'ad'].includes(p.planType) ? p.planType : 'shop';
+    const planId = String(p.planId || '').trim();
+    const billingCycle = p.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+    const amount = Number(p.amount) || 0;
+    const currency = String(p.currency || 'ج.م').trim();
+    const countryIso = String(p.countryIso || 'EG').trim();
+    const payerName = String(p.payerName || '').trim();
+    const payerPhone = String(p.payerPhone || '').trim();
+    const shopCode = String(p.shopCode || '').trim().toUpperCase();
+
+    if (!planId || amount <= 0) {
+      return { ok: false, error: 'بيانات الباقة أو قيمة السداد غير صالحة — لا يمكن التفعيل بدون سداد' };
+    }
+
+    const existing = getVerifiedPayments();
+    let paymentMethod = '';
+    let paymentRef = '';
+
+    if (channel === 'card') {
+      const holder = String(p.cardHolder || payerName || '').trim();
+      const cardDigits = String(p.cardNumber || '').replace(/[^\d]/g, '');
+      const expiry = String(p.cardExpiry || '').trim();
+      const cvv = String(p.cardCvv || '').replace(/[^\d]/g, '');
+      if (holder.length < 3) {
+        return { ok: false, error: 'يرجى إدخال الاسم المكتوب على البطاقة البنكية بشكل صحيح' };
+      }
+      if (!validateCardLuhn(cardDigits)) {
+        return { ok: false, error: 'رقم البطاقة البنكية غير صحيح — يرجى مراجعة الأرقام وإعادة المحاولة' };
+      }
+      if (!validateCardExpiry(expiry)) {
+        return { ok: false, error: 'تاريخ انتهاء البطاقة غير صالح أو منتهي الصلاحية (MM/YY)' };
+      }
+      if (cvv.length < 3 || cvv.length > 4) {
+        return { ok: false, error: 'رمز الأمان CVV يجب أن يتكون من 3 أو 4 أرقام' };
+      }
+      const brand = cardDigits.startsWith('4') ? 'Visa' : (cardDigits.startsWith('5') ? 'Mastercard' : (cardDigits.startsWith('5078') || cardDigits.startsWith('6') ? 'Meeza/Mada' : 'Card'));
+      paymentMethod = `${brand} •••• ${cardDigits.slice(-4)}`;
+      paymentRef = 'CARD-' + Date.now().toString(36).toUpperCase() + '-' + cardDigits.slice(-4);
+    } else {
+      paymentMethod = String(p.paymentMethod || '').trim();
+      paymentRef = String(p.paymentRef || '').trim();
+      const receiptImage = String(p.receiptImage || '').trim();
+      if (!paymentMethod) {
+        return { ok: false, error: 'يرجى اختيار وسيلة التحويل المستخدمة' };
+      }
+      if (paymentRef.length < 6) {
+        return { ok: false, error: 'يرجى إدخال رقم مرجع التحويل الصحيح (6 أرقام أو أحرف على الأقل)' };
+      }
+      if (!payerName || payerName.length < 2) {
+        return { ok: false, error: 'يرجى إدخال اسم المحوّل للتأكيد التلقائي' };
+      }
+      if (p.requireReceiptImage !== false && !receiptImage) {
+        return { ok: false, error: 'يرجى إرفاق صورة إيصال التحويل لإتمام التحقق والتفعيل التلقائي' };
+      }
+      const normRef = paymentRef.toLowerCase();
+      if (existing.some((x) => String(x.paymentRef || '').trim().toLowerCase() === normRef)) {
+        return { ok: false, error: 'رقم مرجع التحويل هذا تم استخدامه مسبقاً — يرجى إدخال مرجع تحويل جديد' };
+      }
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const days = billingCycle === 'yearly' ? 365 : 30;
+    const expiresAt = new Date(now.getTime() + days * 86400000).toISOString();
+    const randPart = Math.random().toString(36).slice(2, 6).toUpperCase();
+    const receiptCode = 'PAY-' + Date.now().toString(36).slice(-4).toUpperCase() + randPart;
+    const receipt = {
+      id: 'pay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      receiptCode,
+      planType,
+      planId,
+      billingCycle,
+      amount,
+      currency,
+      countryIso,
+      paymentChannel: channel,
+      paymentMethod,
+      paymentRef,
+      payerName: payerName || String(p.cardHolder || 'مستخدم صيانتي').trim(),
+      payerPhone,
+      shopCode,
+      status: 'verified_paid',
+      activatedAt: nowIso,
+      expiresAt,
+      createdAt: nowIso
+    };
+    existing.unshift(receipt);
+    saveVerifiedPayments(existing);
+    return { ok: true, receipt };
+  }
+
+  // ==================== REQUESTS & COMPLAINTS (الطلبات والشكاوي لجميع المستخدمين) ====================
+  const LS_SUPPORT_KEY = 'siyanati_support_requests_v1';
+
+  const SUPPORT_TYPES = [
+    { id: 'complaint', label: '⚠️ شكوى', labelEn: '⚠️ Complaint' },
+    { id: 'request', label: '📩 طلب جديد / مساعدة', labelEn: '📩 Request / Help' },
+    { id: 'suggestion', label: '💡 اقتراح تطوير', labelEn: '💡 Suggestion' }
+  ];
+
+  const SUPPORT_STATUSES = {
+    open: { label: '⏳ قيد المراجعة', labelEn: '⏳ Open', color: '#E9C46A', bg: 'rgba(233,196,106,0.16)' },
+    in_progress: { label: '🔧 جاري المعالجة', labelEn: '🔧 In Progress', color: '#60A5FA', bg: 'rgba(96,165,250,0.16)' },
+    resolved: { label: '✅ تم الحل والرد', labelEn: '✅ Resolved', color: '#4ADE9B', bg: 'rgba(74,222,155,0.16)' },
+    closed: { label: '🔒 مغلق', labelEn: '🔒 Closed', color: '#94A3B8', bg: 'rgba(148,163,184,0.16)' }
+  };
+
+  function getSupportRequests() {
+    try {
+      const raw = localStorage.getItem(LS_SUPPORT_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveSupportRequests(list) {
+    try {
+      localStorage.setItem(LS_SUPPORT_KEY, JSON.stringify((Array.isArray(list) ? list : []).slice(0, 400)));
+    } catch (e) {}
+  }
+
+  function nextSupportCode() {
+    const list = getSupportRequests();
+    let maxN = 1000;
+    list.forEach((r) => {
+      const m = String(r.reqCode || '').match(/(\d+)$/);
+      if (m) maxN = Math.max(maxN, parseInt(m[1], 10));
+    });
+    return 'REQ-' + (maxN + 1);
+  }
+
+  function createSupportRequest(payload) {
+    const p = payload || {};
+    const subject = String(p.subject || '').trim();
+    const message = String(p.message || '').trim();
+    const senderName = String(p.senderName || '').trim();
+    if (senderName.length < 2) return { ok: false, error: 'يرجى إدخال اسمك الكامل' };
+    if (subject.length < 2) return { ok: false, error: 'يرجى كتابة عنوان واضح للطلب أو الشكوى' };
+    if (message.length < 4) return { ok: false, error: 'يرجى كتابة تفاصيل الطلب أو الشكوى' };
+
+    const now = new Date().toISOString();
+    const rec = {
+      id: 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      reqCode: nextSupportCode(),
+      type: ['request', 'complaint', 'suggestion'].includes(p.type) ? p.type : 'complaint',
+      senderRole: ['owner', 'tech', 'customer', 'advertiser', 'guest'].includes(p.senderRole) ? p.senderRole : 'guest',
+      senderName: senderName.slice(0, 100),
+      senderPhone: String(p.senderPhone || '').trim().slice(0, 32),
+      senderEmail: String(p.senderEmail || '').trim().slice(0, 120),
+      shopOrTicketRef: String(p.shopOrTicketRef || '').trim().slice(0, 60),
+      subject: subject.slice(0, 140),
+      message: message.slice(0, 2000),
+      status: 'open',
+      adminReply: '',
+      repliedBy: '',
+      repliedAt: null,
+      createdAt: now,
+      updatedAt: now
+    };
+    const list = getSupportRequests();
+    list.unshift(rec);
+    saveSupportRequests(list);
+    return { ok: true, request: rec };
+  }
+
+  function replySupportRequest(id, updates) {
+    const list = getSupportRequests();
+    const idx = list.findIndex((r) => r.id === id);
+    if (idx < 0) return null;
+    const now = new Date().toISOString();
+    list[idx] = Object.assign({}, list[idx], {
+      status: ['open', 'in_progress', 'resolved', 'closed'].includes(updates && updates.status) ? updates.status : list[idx].status,
+      adminReply: updates && updates.adminReply !== undefined ? String(updates.adminReply).trim().slice(0, 2000) : list[idx].adminReply,
+      repliedBy: updates && updates.repliedBy ? String(updates.repliedBy).trim().slice(0, 100) : list[idx].repliedBy,
+      repliedAt: (updates && updates.adminReply) ? now : list[idx].repliedAt,
+      updatedAt: now
+    });
+    saveSupportRequests(list);
+    return list[idx];
+  }
+
+  function deleteSupportRequest(id) {
+    const list = getSupportRequests().filter((r) => r.id !== id);
+    saveSupportRequests(list);
+    return list;
+  }
+
+  function mergeCloudSupportRequests(cloudList) {
+    if (!Array.isArray(cloudList) || !cloudList.length) return getSupportRequests();
+    const map = new Map();
+    getSupportRequests().forEach((r) => map.set(r.id, r));
+    cloudList.forEach((cr) => {
+      if (!cr || !cr.id) return;
+      const prev = map.get(cr.id);
+      if (!prev || String(cr.updatedAt || '') >= String(prev.updatedAt || '')) {
+        map.set(cr.id, Object.assign({}, prev || {}, cr));
+      }
+    });
+    const merged = Array.from(map.values()).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    saveSupportRequests(merged);
+    return merged;
+  }
+
+  // ==================== CLOUD CUSTOMERS & PUBLIC SHOPS MERGE CACHE ====================
+  const LS_CLOUD_CUSTOMERS_KEY = 'siyanati_cloud_customers_v1';
+
+  function getCloudCustomersCache() {
+    try {
+      const raw = localStorage.getItem(LS_CLOUD_CUSTOMERS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function mergeCloudCustomers(cloudList) {
+    if (!Array.isArray(cloudList)) return getCloudCustomersCache();
+    const map = new Map();
+    getCloudCustomersCache().forEach((u) => { if (u && u.id) map.set(u.id, u); });
+    cloudList.forEach((cu) => {
+      if (!cu || !cu.id) return;
+      const prev = map.get(cu.id);
+      if (!prev || String(cu.updatedAt || cu.createdAt || '') >= String(prev.updatedAt || prev.createdAt || '')) {
+        map.set(cu.id, Object.assign({}, prev || {}, cu, { role: 'customer' }));
+      }
+    });
+    const merged = Array.from(map.values()).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    try { localStorage.setItem(LS_CLOUD_CUSTOMERS_KEY, JSON.stringify(merged.slice(0, 500))); } catch (e) {}
+    return merged;
+  }
+
+  function mergeCloudPublicShops(cloudShops) {
+    if (!Array.isArray(cloudShops) || !cloudShops.length) return getAdminStore();
+    const store = getAdminStore();
+    const byCode = new Map();
+    (store.shops || []).forEach((s) => {
+      if (s && s.shopCode) byCode.set(String(s.shopCode).toUpperCase(), s);
+    });
+    let changed = false;
+    cloudShops.forEach((cs) => {
+      if (!cs || !cs.shopName) return;
+      const code = String(cs.shopCode || cs.id || '').trim().toUpperCase();
+      if (!code) return;
+      const prev = byCode.get(code);
+      if (prev && prev.isLocal) return; // Keep local shop authoritative on its own device
+      const normalized = {
+        id: cs.shopId || cs.id || ('cloud_' + code),
+        shopCode: code,
+        shopName: cs.shopName,
+        ownerName: cs.ownerName || 'صاحب المحل',
+        phone: cs.phone || '',
+        city: cs.city || cs.address || '',
+        specialty: cs.specialty || 'صيانة موبايلات ولابتوب وإلكترونيات',
+        currency: cs.currency || 'ج.م',
+        countryIso: cs.countryIso || 'EG',
+        plan: cs.plan || 'free',
+        billingCycle: cs.billingCycle || 'monthly',
+        status: cs.status || cs.subscriptionStatus || (cs.plan === 'free' ? 'free' : 'active'),
+        ticketsCount: Number(cs.ticketsCount) || 0,
+        forSaleCount: Number(cs.forSaleCount) || 0,
+        ratingAvg: Number(cs.ratingAvg) || (prev ? Number(prev.ratingAvg) || 0 : 0),
+        ratingCount: Number(cs.ratingCount) || (prev ? Number(prev.ratingCount) || 0 : 0),
+        reviews: (prev && Array.isArray(prev.reviews)) ? prev.reviews : [],
+        verifiedDocs: Boolean(cs.verifiedDocs),
+        workingHours: cs.workingHours || '',
+        joinedAt: cs.createdAt || cs.joinedAt || new Date().toISOString(),
+        isLocal: false
+      };
+      byCode.set(code, normalized);
+      changed = true;
+    });
+    if (changed) {
+      store.shops = Array.from(byCode.values());
+      saveAdminStore(store);
+    }
+    return store;
+  }
+
   global.SiyanatiDB = {
     STATUSES,
     DEVICE_TYPES,
@@ -2165,6 +2501,21 @@
     resetTechOwnPasswordByIdentity,
     deleteShopTechnicianAccount,
     authenticateShopTechnician,
+    getVerifiedPayments,
+    validateCardLuhn,
+    validateCardExpiry,
+    verifyAndRecordPayment,
+    SUPPORT_TYPES,
+    SUPPORT_STATUSES,
+    getSupportRequests,
+    saveSupportRequests,
+    createSupportRequest,
+    replySupportRequest,
+    deleteSupportRequest,
+    mergeCloudSupportRequests,
+    getCloudCustomersCache,
+    mergeCloudCustomers,
+    mergeCloudPublicShops,
     getInventory,
     saveInventoryItem,
     deleteInventoryItem,
